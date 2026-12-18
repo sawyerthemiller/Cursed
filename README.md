@@ -8,6 +8,10 @@ between Cursor and its servers, picks out the chats that use Claude's models,
 and answers them with the engine inside the Claude app on your Mac. Everything
 else goes on to Cursor as usual.
 
+<p align="center">
+  <img src="docs/cursed.jpg" width="420" alt="Cursed's window, with everything set up and two Claude models switched on">
+</p>
+
 It's a Swift rewrite of [cursor-byok](https://github.com/hainuoli/cursor-byok) -
 see [credit](#credit)
 
