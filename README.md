@@ -1,190 +1,214 @@
-# Cursed
+<h1 align="center">cursed</h1>
 
-Use Claude's models in Cursor, paid for by your own Claude plan. No API key.
+Puts Claude's models in Cursor on Apple Silicon Macs - paid for by the Claude
+plan you already have, with an Android app for reading along from your phone
 
-Cursed is a Mac menu bar app. It comes with an optional Android app that lets
-you read Claude's replies and check your plan's usage from your phone.
+IT IS NOT an API key wrapper, and there's no key to paste in... Cursed sits
+between Cursor and its servers, picks out the chats that use Claude's models,
+and answers them with the engine inside the Claude app on your Mac. Everything
+else goes on to Cursor as usual.
 
-Cursed is a Swift rewrite based on
-[cursor-byok](https://github.com/hainuoli/cursor-byok). See [Credit](#credit).
+It's a Swift rewrite of [cursor-byok](https://github.com/hainuoli/cursor-byok) -
+see [credit](#credit)
 
-> **Before you use it:** this is an unofficial project, not made or approved by
-> Anthropic or Cursor. Their terms may not allow using a Claude plan this way,
-> or changing what Cursor receives from its servers, and either company could
-> act on your account. Use only your own accounts, at your own risk.
+**Before you use it -** this is unofficial, and not made or approved by Anthropic
+or Cursor. Their terms may not allow using a Claude plan this way, or changing
+what Cursor's servers tell it, and either one could act on your account. Use only
+your own accounts, at your own risk.
+
+## What works
+
+- **Claude in Cursor's model picker -** choose which models show up, then pick
+  their effort and context size in Cursor.
+- **Cursor's own tools -** Claude reads, edits and runs things through Cursor,
+  which asks for your approval as usual.
+- **Cursor's own models -** still there, and still answered by Cursor.
+- **Free Cursor accounts -** you have to be signed in, but you don't have to pay
+  for Cursor.
+- **Plan usage -** ask Claude how much of your plan is left.
+- **Messages between chats -** agents in different chats can list each other,
+  send messages and wait for replies. They're marked as coming from an agent,
+  never from you, and each chat can send 20 before you have to write in it again.
+- **Reading along on Android -** see [below](#the-phone-app).
+
+## The Mac app
+
+[Cursed.app](https://github.com/sawyerthemiller/Cursed/releases) lives in your
+menu bar. The first time, its window takes you through four steps
+
+- **Claude app -** ticks itself off once the engine is found.
+- **Claude account -** opens Claude's own sign-in page. Cursed needs its own
+  sign-in, even if the Claude app already has one.
+- **Certificate -** press Trust, and macOS asks for your password.
+- **Cursor -** press Install or Replace if it's offered, then sign in to Cursor.
+
+Then pick your models, turn on **Use Claude in Cursor** and restart Cursor
+
+It isn't signed by a registered developer, so macOS blocks it the first time - go
+to System Settings, Privacy & Security, and choose Open Anyway (or run
+`xattr -dr com.apple.quarantine Cursed.app`)
+
+If you use Cursor BYOK, quit it first - both change the same settings.
+
+### The right Cursor version
+
+Cursed depends on how Cursor talks to its servers, and any update can change
+that. It's made for **Cursor 3.30.8**, and gets it for you
+
+- **No Cursor -** it offers to install 3.30.8.
+- **A newer Cursor -** it offers to replace it with 3.30.8.
+- **3.30.8 or older -** left alone.
+
+It downloads about 300 MB from Cursor's own site and checks that it's exactly the
+right file. Then it closes Cursor, copies your Cursor data, moves the old app to
+the Trash and puts 3.30.8 in its place. Your chats, settings and extensions stay
+where they are.
+
+Cursor's updates are blocked after that, and whenever you turn Cursed on. The
+**Block Cursor updates** switch allows them again.
+
+## The phone app
+
+Optional - it shows Claude's replies as they're written, and how much of your
+plan is used. It needs the Mac app, and it only reads: it can't send anything to
+your chats, and it never gets Claude's thinking.
+
+- **Install -** get the APK from the
+  [releases page](https://github.com/sawyerthemiller/Cursed/releases) and open it
+  on your phone. Android asks you to allow installs from your browser.
+- **Connect -** in its settings, enter the address shown under Phone in Cursed on
+  your Mac, then choose Allow on the Mac. A new phone gets nothing until you do.
+- **Away from home -** use the [Tailscale](https://tailscale.com) address instead.
+
+The connection isn't encrypted, so stick to a network you trust, or Tailscale.
+Sharing is on by default - turn off **Share with your phone** if you don't want it.
 
 ## What you need
 
-- A Mac with Apple Silicon and macOS 15 or later
+- An Apple Silicon Mac with macOS 15 or later.
 - The [Claude app](https://claude.ai/download), and a Claude plan that includes
-  Claude Code. Open the app's Code tab once so it downloads its engine.
-- A Cursor account, **signed in inside Cursor**. The free one is enough, but
-  Cursor won't work signed out.
-- For the phone app, Android 12 or later
-
-You don't need to find the right version of Cursor: Cursed downloads it for you.
-
-## Install
-
-Both apps are on the [releases page](../../releases/latest).
-
-### Mac
-
-1. Download `Cursed-1.0-mac.zip`, unzip it and move `Cursed.app` to Applications.
-2. Open it. macOS will block it the first time, because it isn't signed with an
-   Apple developer ID. Go to **System Settings > Privacy & Security**, scroll
-   down and choose **Open Anyway**.
-3. Follow the steps in Cursed's window:
-   1. **Claude app**: ticks itself off once the engine is found.
-   2. **Claude account**: opens Claude's own sign-in page. Cursed needs its own
-      sign-in, even if you're already signed in to the Claude app.
-   3. **Certificate**: choose **Trust**. macOS asks for your password.
-   4. **Cursor**: choose **Install** or **Replace** if it's offered, then sign in
-      to Cursor.
-4. Pick your models and turn on **Use Claude in Cursor**.
-5. Restart Cursor. The models are in its model picker.
-
-If you use Cursor BYOK, quit it first. Both apps change the same settings.
-
-### Android
-
-1. Download `Cursed-1.0-android.apk` on your phone and open it. Android will ask
-   you to allow installs from your browser.
-2. In the app's settings, enter the address shown under **Phone** in Cursed on
-   your Mac.
-3. Choose **Allow** on your Mac.
-
-Your phone must be on the same network as your Mac, or connected to it over
-[Tailscale](https://tailscale.com).
-
-## The right Cursor version
-
-Cursed depends on how Cursor talks to its servers, and any update can change
-that. It's made for **Cursor 3.30.8**.
-
-| Your Mac has | What Cursed does |
-|---|---|
-| No Cursor | Offers to install 3.30.8 |
-| A newer version | Offers to replace it with 3.30.8 |
-| 3.30.8 or older | Leaves it alone |
-
-When you accept, Cursed:
-
-1. Downloads 3.30.8 (about 300 MB) from Cursor's own site, and checks that it's
-   exactly the expected file.
-2. Closes Cursor and copies your Cursor data to
-   `~/Library/Application Support/Cursed/Cursor backups`.
-3. Moves the old app to the Trash and puts 3.30.8 in its place. Your chats,
-   settings and extensions stay where they are.
-4. Blocks Cursor's updates, so it doesn't replace itself again.
-
-Turning Cursed on also blocks updates. The **Block Cursor updates** switch
-allows them again.
+  Claude Code. Open its Code tab once so it downloads its engine.
+- A **Cursor account, signed in inside Cursor**. The free one is enough, but Cursor
+  won't work signed out.
+- For the phone app, Android 12 or later.
 
 ## How it works
 
-```
-Cursor ──> Cursed (127.0.0.1:47823) ──┬─> Claude app's engine ──> Anthropic
-                                      ├─> Cursor's servers
-                                      └─> other sites, still encrypted
-```
+- **The proxy -** Cursed points Cursor's `settings.json` at a proxy on your Mac
+  (`127.0.0.1:47823`). It only opens traffic for `cursor.sh` - everything else
+  passes through still encrypted.
+- **The certificate -** opening that traffic takes a certificate your Mac trusts.
+  Cursed makes one on your Mac, its key stays there, and it only works for
+  `cursor.sh`.
+- **The engine -** the Claude app keeps a copy of Claude Code for its Code tab.
+  Cursed checks Anthropic's signature on it and runs it unmodified. The engine
+  does its own signing in, and Cursed never reads your login.
+- **The phone -** gets a one-way feed from your Mac on port 47824.
 
-**The proxy.** Cursed changes Cursor's `settings.json` to send its traffic
-through a proxy on your Mac. The proxy only opens traffic to `cursor.sh`.
-Everything else passes through still encrypted.
+Cursed also edits four of the answers Cursor's servers send to your Mac
 
-**The certificate.** Opening that traffic takes a certificate your Mac trusts.
-Cursed makes one on your Mac, its key stays there, and it only works for
-`cursor.sh`.
+- **The model list -** to add Claude's models.
+- **The server settings -** to turn off HTTP/2.
+- **Two feature switches -** so Cursor runs its agent on your Mac.
+- **The plan details -** if your account is free or its last payment failed, Cursor
+  is told you have an active Ultra plan, because it locks the model picker
+  otherwise. Only the app on your Mac sees this. Your account doesn't change, and
+  you don't get Cursor's paid models or usage.
 
-**Chats.** A chat with one of Cursed's models is answered by Claude. Chats with
-Cursor's own models go to Cursor as usual, and so do its other requests.
+## Building
 
-**Claude.** The Claude app includes a copy of Claude Code for its Code tab.
-Cursed checks Anthropic's signature on that copy and runs it unmodified. The
-engine handles the sign-in itself, and Cursed never reads your login.
+<details>
+<summary>Build the Mac app</summary>
 
-**Tools.** Claude gets Cursor's tools instead of the engine's own. Cursor runs
-them and asks for your approval as usual.
+Needs Xcode's command line tools
 
-**What it changes in Cursor's replies.** Cursed edits four of the answers
-Cursor's servers send to the app on your Mac:
-
-- The model list, to add Claude's models.
-- The server settings, to turn off HTTP/2.
-- Two feature switches, so that Cursor runs its agent on your Mac.
-- The plan details, if your account is free or its last payment failed. Cursor
-  is told that you have an active Ultra plan, because it otherwise locks the
-  model picker. This only changes what the app on your Mac sees. Your account
-  stays the same, and you don't get Cursor's paid models or usage.
-
-### Extras for Claude
-
-- **Plan usage**: ask Claude how much of your plan is left.
-- **Messages between chats**: agents in different chats can list each other, send
-  messages and wait for replies. Messages are marked as coming from an agent,
-  never from you. Each chat can send 20 before you have to write in it again.
-
-### The phone app
-
-The Mac sends Claude's replies, chat names and your plan's usage to your phone
-on port 47824. The phone can't send anything to your chats, and it never gets
-Claude's thinking.
-
-- Sharing is on by default. To turn it off, use **Share with your phone**.
-- A new phone gets nothing until you allow it on your Mac.
-- The connection **isn't encrypted**, so only use it on a network you trust or
-  over Tailscale.
-
-## What doesn't work
-
-- Tab completion, cloud agents and Cursor's command line agent don't use
-  Cursed's models.
-- Intel Macs aren't supported, and neither are Windows and Linux.
-
-## Uninstall
-
-1. In Cursed, turn off **Use Claude in Cursor** and **Block Cursor updates**.
-2. Choose **Remove** next to Certificate and **Sign out** next to Claude account.
-3. Quit Cursed, then move it to the Trash.
-4. Delete `~/Library/Application Support/Cursed`. Your Cursor backups are in
-   there, so keep those if you want them.
-
-Quitting Cursed also puts Cursor's proxy settings back. Restart Cursor afterwards.
-
-## Build it yourself
-
-**Mac**, with Xcode's command line tools:
-
-```sh
+```bash
 ./build.sh            # builds build/Cursed.app
-./build.sh --install  # also installs it in /Applications and opens it
+./build.sh --install  # also puts it in /Applications and opens it
 ```
 
-**Android**, with the Android SDK:
+</details>
 
-```sh
+<details>
+<summary>Build the Android app</summary>
+
+Needs the Android SDK
+
+```bash
 cd android
 ./gradlew assembleRelease  # app/build/outputs/apk/release/app-release.apk
 ./install.sh               # also installs it on the connected phone
 ```
 
 Your build is signed with your own debug key, so uninstall the released app
-before installing it.
+before you install it.
 
-**Tests** use stand-ins for Cursor's and Claude's servers, and don't use your
-accounts or plan. They need the Claude app's engine:
+</details>
 
-```sh
+## Tests
+
+<details>
+<summary>Run the tests</summary>
+
+```bash
 Tests/run.sh
 ```
 
+</details>
+
+They run Cursed against stand-ins for Cursor's and Claude's servers, so they don't
+touch your accounts or your plan. They do need the Claude app's engine.
+
+## Not yet
+
+- Tab completion, cloud agents and Cursor's command line agent - none of them use
+  Cursed's models.
+- Intel Macs, Windows and Linux.
+- Waking a chat that has finished - a message from another agent waits there until
+  you next write in it.
+
+## Uninstalling
+
+<details>
+<summary>Take it all off</summary>
+
+1. Turn off **Use Claude in Cursor** and **Block Cursor updates**.
+2. Press Remove next to Certificate, and Sign out next to Claude account.
+3. Quit Cursed, move it to the Trash and restart Cursor.
+4. Delete `~/Library/Application Support/Cursed`. The copies of your Cursor data
+   are in there, under `Cursor backups`, so keep those if you want them.
+
+</details>
+
+Quitting Cursed puts Cursor's proxy settings back too
+
+<details>
+<summary>Under the hood</summary>
+
+```
+Sources/Proxy.swift            the proxy, and the answers it edits
+Sources/Certificate.swift      the certificate, made and trusted on your Mac
+Sources/Runs.swift             a chat with Claude, from first message to last
+Sources/Claude.swift           finds, checks and runs the Claude app's engine
+Sources/CursorMessages.swift   reads and writes Cursor's messages
+Sources/CursorApp.swift        downloads and swaps in the right Cursor
+Sources/CursorSettings.swift   edits settings.json, and puts it back
+Sources/Mail.swift             messages between chats
+Sources/Feed.swift             what the phone reads
+Sources/LeopardUI/             the look of the Mac app
+android/                       the phone app (Kotlin, Jetpack Compose)
+Tests/                         the stand-in servers and the suite
+```
+
+</details>
+
 ## Credit
 
-Cursed is based on [hainuoli/cursor-byok](https://github.com/hainuoli/cursor-byok),
-which is based on [leookun/cursor-byok](https://github.com/leookun/cursor-byok).
-Both are under the MIT License. The main difference is that Cursed uses the
-Claude app's engine and your Claude plan instead of an API key.
+Based on [hainuoli/cursor-byok](https://github.com/hainuoli/cursor-byok), which is
+based on [leookun/cursor-byok](https://github.com/leookun/cursor-byok) - both MIT.
+The big difference is that Cursed uses the Claude app's engine and your Claude plan
+instead of an API key.
 
-The license texts are in [LICENSE](LICENSE). Roboto is under the SIL Open Font
-License 1.1.
+Their license, and the one for the Roboto font, are in [LICENSE](LICENSE)
+
+Cursor and the Claude app are not part of cursed - you bring your own accounts
