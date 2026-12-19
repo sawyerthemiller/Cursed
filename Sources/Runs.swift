@@ -86,6 +86,10 @@ final class Run: @unchecked Sendable {
   private static let log = Logger(subsystem: "com.leopard.cursed", category: "settings")
   /// Questions that are part of the chat itself, and whether they led to tools.
   private var followed: [String: Bool] = [:]
+  /// What's been written so far for side jobs.
+  private var asides: [String: String] = [:]
+  /// Which of those sum up a chat.
+  private var summaries: Set<String> = []
 
   private var next = 0
   private var early: [Int: Data] = [:]
@@ -163,6 +167,7 @@ final class Run: @unchecked Sendable {
     active.values.forEach { $0.cancel() }
     active = [:]
     followed = [:]
+    asides = [:]
     feed?.ended(conversation)
   }
 
@@ -192,6 +197,7 @@ final class Run: @unchecked Sendable {
     case 3:
       let id = body.string(1)
       active.removeValue(forKey: id)?.cancel()
+      asides[id] = nil
       if followed.removeValue(forKey: id) != nil { feed?.ended(conversation) }
     case 4:
       if body.bool(1) { cancelAll() }
@@ -213,6 +219,8 @@ final class Run: @unchecked Sendable {
       var chat = try CursorMessages.chat(request)
       chat.aside = body.int(3) != 0
       settle(&chat)
+      if chat.aside { asides[id] = "" }
+      if body.int(3) == 1 { summaries.insert(id) }
       if !chat.aside, !conversation.isEmpty {
         followed[id] = false
         feed?.asked(conversation, chat, model: model.name, parent: parent)
@@ -251,10 +259,25 @@ final class Run: @unchecked Sendable {
     guard active[id] != nil else { return }
     if followed[id] != nil { follow(id, step) }
     switch step {
-    case .event(let event): CursorMessages.response(id, event, window: window).forEach(emit)
+    case .event(let event):
+      if case .text(let text) = event { asides[id]?.append(text) }
+      CursorMessages.response(id, event, window: window).forEach(emit)
     case .done, .failed:
       active[id] = nil
-      if case .failed(let reason) = step { emit(CursorMessages.ended(id, error: reason)) } else { emit(CursorMessages.ended(id)) }
+      let written = asides.removeValue(forKey: id), summary = summaries.remove(id) != nil
+      if case .failed(let reason) = step {
+        if CursorMessages.isTooLong(reason) {
+          emit(CursorMessages.tooLong(id, reason))
+          emit(CursorMessages.ended(id))
+        } else {
+          // For any other reason, Cursor would swap the chat for a rough cut of
+          // it. Called off, the chat stays as it was, and it tries again later.
+          emit(CursorMessages.ended(id, error: reason, calledOff: summary))
+        }
+      } else {
+        if let written { emit(CursorMessages.written(id, written, model: name)) }
+        emit(CursorMessages.ended(id))
+      }
       if finishing, active.isEmpty { close() }
     }
   }

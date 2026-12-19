@@ -274,27 +274,55 @@ enum CursorMessages {
     models.first { $0.id == name } ?? models.first { $0.title.caseInsensitiveCompare(name) == .orderedSame }
   }
 
-  static func ended(_ invocation: String, error: String? = nil) -> Data {
+  static func ended(_ invocation: String, error: String? = nil, calledOff: Bool = false) -> Data {
     server(4) { end in
       end.string(1, invocation)
       if let error {
         end.message(2) {
-          $0.int(1, 13)
+          $0.int(1, calledOff ? 10 : 13)
           $0.string(2, error)
         }
       }
     }
   }
 
+  private static func part(_ invocation: String, _ number: Int, _ build: (inout ProtoWriter) -> Void) -> Data {
+    server(3) { response in
+      response.string(1, invocation)
+      response.message(2) { $0.message(number, build) }
+    }
+  }
+
+  /// The whole answer once more, as a message. Cursor reads a summary from
+  /// here, and takes it for empty without it, whatever came before.
+  static func written(_ invocation: String, _ text: String, model: String) -> Data {
+    part(invocation, 4) { answer in
+      answer.string(1, invocation)
+      answer.string(2, model)
+      answer.int(3, Int(Date().timeIntervalSince1970 * 1000))
+      answer.message(4) {
+        $0.string(1, invocation)
+        $0.int(2, 2)
+        $0.string(3, text)
+      }
+    }
+  }
+
+  static func isTooLong(_ reason: String) -> Bool { reason.localizedCaseInsensitiveContains("prompt is too long") }
+
+  /// Told it this way, Cursor sums the chat up, or sends less of it.
+  static func tooLong(_ invocation: String, _ reason: String) -> Data {
+    part(invocation, 8) {
+      $0.string(1, reason)
+      $0.bool(3, true)
+      $0.int(5, 2)
+    }
+  }
+
   /// A step of Claude's answer, as the frames Cursor draws it from. Cursor
   /// sums a chat up as it nears `window` tokens.
   static func response(_ invocation: String, _ event: ClaudeEvent, window: Int) -> [Data] {
-    func part(_ number: Int, _ build: (inout ProtoWriter) -> Void) -> Data {
-      server(3) { response in
-        response.string(1, invocation)
-        response.message(2) { $0.message(number, build) }
-      }
-    }
+    func part(_ number: Int, _ build: (inout ProtoWriter) -> Void) -> Data { Self.part(invocation, number, build) }
     func tool(_ id: String, _ name: String, _ input: String, _ index: Int, done: Bool) -> Data {
       part(2) {
         $0.string(1, id)

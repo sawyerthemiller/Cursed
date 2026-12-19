@@ -486,6 +486,9 @@ final class ClaudeSession: @unchecked Sendable {
     ]
     if let effort { arguments += ["--effort", effort] }
     let process = try engine.process(arguments)
+    // A side job too long for Claude is for Cursor to cut down, not for the
+    // engine to sum up first and then answer something else.
+    if once { process.environment?["DISABLE_COMPACT"] = "1" }
     let input = Pipe(), output = Pipe()
     process.standardInput = input
     process.standardOutput = output

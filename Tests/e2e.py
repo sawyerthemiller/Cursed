@@ -60,6 +60,12 @@ class Claude(http.server.BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
         asked.append(body)
         last = [m for m in body["messages"] if m["role"] == "user"][-1]["content"]
+        if "TOO LONG" in json.dumps(last):
+            data = json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message": "prompt is too long: 1000500 tokens > 1000000 maximum"}}).encode()
+            self.send_response(400); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
+        if "BROKEN" in json.dumps(last):
+            data = json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message": "something broke"}}).encode()
+            self.send_response(400); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
         text = last if isinstance(last, str) else " ".join(b.get("text", "") for b in last)
         shell = next((t["name"] for t in body.get("tools", []) if t["name"].endswith("Shell")), None)
         ev = [("message_start", {"message": {"id": "msg_" + uuid.uuid4().hex, "type": "message", "role": "assistant", "model": body["model"], "content": [], "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 11, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 5, "output_tokens": 1}}})]
@@ -225,17 +231,19 @@ class Chat:
         req = b"".join(f(1, x) for x in messages) + b"".join(f(2, f(1, n) + f(2, d) + f(3, struct_(p))) for n, d, p in tools) + f(7, self.requested)
         self.send(2, f(1, self.inv) + f(2, req) + (f(3, purpose) if purpose else b""))
     def answer(self):
-        out = {"text": "", "thinking": "", "tools": [], "usage": None, "error": None, "pieces": {}}
+        out = {"text": "", "thinking": "", "tools": [], "usage": None, "error": None, "pieces": {}, "whole": None, "long": None}
         while True:
             m = self.frame()
             if 4 in m:
                 e = parse(m[4][0]); assert e[1] == [self.inv.encode()]
-                if 2 in e: out["error"] = parse(e[2][0])[2][0].decode()
+                if 2 in e: out["error"] = parse(e[2][0])[2][0].decode(); out["code"] = parse(e[2][0])[1][0]
                 return out
             if 3 not in m: continue
             r = parse(parse(m[3][0])[2][0])
             if 1 in r: out["text"] += parse(r[1][0]).get(1, [b""])[0].decode()
             if 9 in r: out["thinking"] += parse(r[9][0]).get(1, [b""])[0].decode()
+            if 4 in r: out["whole"] = parse(parse(r[4][0])[4][0])
+            if 8 in r: out["long"] = parse(r[8][0])
             if 5 in r: out["usage"] = {k: v[0] for k, v in parse(r[5][0]).items()}
             if 2 in r:
                 t = parse(r[2][0]); i = t[1][0].decode()
@@ -286,7 +294,11 @@ R = H[:2] + [say(2, "Something else"), say(1, "Rewound")]
 d.ask(R); a = d.answer(); sent = json.dumps(asked[-1]["messages"])
 check("conversation_so_far" in sent and "Something else" in sent and "Thanks, and now" not in sent, "a rewound chat starts over with its record", a)
 d.ask([say(1, "Sum it up")], purpose=1, tools=[]); a = d.answer()
-check(a["text"].startswith("Answer"), "summaries work", a)
+check(a["text"].startswith("Answer") and a["whole"][2] == [2] and a["whole"][3] == [a["text"].encode()], "summaries work, and come whole at the end", a)
+n = len(asked); d.ask([say(1, "TOO LONG")], purpose=1, tools=[]); a = d.answer()
+check(a["long"] and a["long"][3] == [1] and a["long"][5] == [2] and a["error"] is None and a["whole"] is None and len(asked) == n + 1, "one that's too long says so, and Cursor can send less", (a, len(asked) - n))
+d.ask([say(1, "BROKEN")], purpose=1, tools=[]); a = d.answer()
+check("something broke" in a["error"] and a["code"] == 10 and a["whole"] is None, "one that fails is called off, so the chat is kept", a)
 d.ask(R + [say(2, "Answer with 0 results."), say(1, "SLOW")])
 while True:
     m = d.frame()
