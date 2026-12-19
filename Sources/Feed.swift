@@ -177,7 +177,7 @@ final class Feed: @unchecked Sendable {
 
   /// Cursor also speaks as the user, to pass on tool results and its own notes.
   static func isQuestion(_ message: ChatRequest.Message) -> Bool {
-    guard message.role == .user, message.results.isEmpty else { return false }
+    guard message.role == .user, message.results.isEmpty, !message.isSummary else { return false }
     let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
     return text.isEmpty ? !message.blocks.isEmpty : !text.hasPrefix("<") || text.contains("<user_query>")
   }

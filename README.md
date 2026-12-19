@@ -30,6 +30,8 @@ your own accounts, at your own risk.
 - **Free Cursor accounts -** you have to be signed in, but you don't have to pay
   for Cursor.
 - **Plan usage -** ask Claude how much of your plan is left.
+- **Summing up by itself -** Cursor sums a chat up once 15% of its context is left,
+  while Claude keeps working.
 - **Messages between chats -** agents in different chats can list each other,
   send messages and wait for replies. They're marked as coming from an agent,
   never from you, and each chat can send 20 before you have to write in it again.

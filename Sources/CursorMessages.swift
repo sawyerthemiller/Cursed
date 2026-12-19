@@ -42,8 +42,10 @@ struct ChatRequest: @unchecked Sendable {
     /// notices are user messages too, and can come with a made-up query.
     var typed: Bool {
       let text = text
-      return role == .user && text.contains("<user_query>") && !Self.notices.contains { text.contains("<\($0)") }
+      return role == .user && !isSummary && text.contains("<user_query>") && !Self.notices.contains { text.contains("<\($0)") }
     }
+    /// What Cursor puts in place of the messages it has summed up.
+    var isSummary: Bool { role == .user && text.hasPrefix("[Previous conversation summary]:") }
     private static let notices = ["system_notification", "agent_notification", "task_notification", "agent_message"]
   }
 
@@ -55,6 +57,8 @@ struct ChatRequest: @unchecked Sendable {
 
   var system = ""
   var messages: [Message] = []
+  /// The latest summary in the chat. A new one means the rest has changed too.
+  var summary: String? { messages.last(where: \.isSummary)?.text }
   /// Tools as Model Context Protocol lists them: name, description, inputSchema.
   var tools: [[String: Any]] = []
   var effort: String?
@@ -181,13 +185,18 @@ enum CursorMessages {
 
   static let heartbeat = server(1) { _ in }
 
+  /// How much of a chat's context is left when Cursor sums it up.
+  private static let roomToSumUp = 0.15
+  /// On the low side, so that a full chat still fits in one question.
+  private static let charactersPerToken = 2.5
+
   /// The go-ahead for a run, with how Cursor's own agent should behave.
   static func ready(model: ClaudeModel, requested: Data, models: [ClaudeModel]) -> Data {
     let modes = ["agent", "chat", "plan", "debug", "triage", "multitask"]
     let flags = [
       "closeStdin", "enableAwaitForSubagents", "enableBackgroundTaskProgress", "enableBoundedSubagentAwait",
       "enableDebugSubagent", "enableEmptyResponseRetry", "enableExploreSubagent", "enableReadToolNegativeOffset",
-      "enableSandboxSharedBuildCache", "longRunningJobs", "nalLoopDetection", "subagentSupportInterrupt", "useClientSideSubagent",
+      "enableSandboxSharedBuildCache", "longRunningJobs", "nalLoopDetection", "subagentSupportInterrupt", "summarizationGrowthGuard", "useClientSideSubagent",
     ]
     return server(2) { ready in
       ready.bytes(1, requested)
@@ -227,6 +236,20 @@ enum CursorMessages {
             }
           }
           agents.string(7, model.id)
+        }
+      }
+      // Without this, Cursor never sums a chat up by itself. It starts while
+      // the chat goes on, and swaps the summary in once it's written.
+      ready.message(5) { summary in
+        summary.bytes(1, requested)
+        summary.bool(2, true)
+        // Claude's real size counts here, not the one picked for the chat.
+        summary.int(3, Int(Double(model.window ?? ClaudeModel.contexts[0].tokens) * charactersPerToken))
+        summary.message(4) { when in
+          when.double(2, roomToSumUp)
+          when.double(4, roomToSumUp)
+          // A chat is worth more than a summary that went wrong.
+          when.bool(6, true)
         }
       }
       ready.bool(13, true)

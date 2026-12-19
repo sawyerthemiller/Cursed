@@ -305,6 +305,7 @@ final class ClaudeSession: @unchecked Sendable {
   private var setup = Data()
   private var tools: [[String: Any]] = []
   private var count = 0
+  private var summary: String?
 
   // The answer so far
   private var said = ""
@@ -349,6 +350,7 @@ final class ClaudeSession: @unchecked Sendable {
       do {
         setup = Self.fingerprint(chat)
         count = chat.messages.count
+        summary = chat.summary
         try launch(chat)
         let last = chat.messages.lastIndex { $0.role == .assistant } ?? -1
         say(letters(with: chat.messages[(last + 1)...]) + Self.opening(chat.messages))
@@ -361,7 +363,9 @@ final class ClaudeSession: @unchecked Sendable {
   /// Carries on if this question follows on from the last answer.
   func resume(_ chat: ChatRequest, _ step: @escaping @Sendable (ClaudeStep) -> Void) -> Bool {
     queue.sync {
-      guard !ended, !asking, let last = chat.messages.lastIndex(where: { $0.role == .assistant }) else { return false }
+      // Summed up since, even in the middle of a task, it goes on from there:
+      // this engine still holds everything the summary is meant to replace.
+      guard !ended, !asking, chat.summary == summary, let last = chat.messages.lastIndex(where: { $0.role == .assistant }) else { return false }
       let fresh = chat.messages[(last + 1)...]
       if !awaited.isEmpty {
         var given = fresh.flatMap(\.results)

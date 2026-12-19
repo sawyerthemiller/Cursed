@@ -246,7 +246,10 @@ def called(text, calls): return f(1, 2) + f(2, text) + b"".join(f(4, f(1, i) + f
 def results(calls): return f(1, 3) + f(6, b"".join(f(1, f(1, i) + f(2, n) + f(3, value(f"out of {a}"))) for i, n, a in calls))
 
 c = Chat()
-check(2 in c.frame(), "Cursor gets the go-ahead")
+ready = c.frame(); check(2 in ready, "Cursor gets the go-ahead")
+sums = parse(parse(ready[2][0])[5][0]); when = parse(sums[4][0])
+check(parse(sums[1][0])[1] == parse(parse(ready[2][0])[1][0])[1] and sums[2] == [1] and sums[3][0] >= 500_000, "and is told which model sums chats up", sums)
+check([struct.unpack("<d", when[k][0])[0] for k in (2, 4)] == [0.15, 0.15] and when[6] == [1], "and to do it with 15% left", when)
 H = [say(4, "You are Cursor's agent."), say(1, "USE TOOLS please")]
 c.ask(H); a = c.answer()
 check(a["error"] is None, "no error", a["error"])
@@ -290,6 +293,12 @@ while True:
     if 3 in m: break
 t = time.time(); d.send(3, f(1, d.inv)); d.ask(R[:2]); a = d.answer()
 check(a["text"] == "Running." and time.time() - t < 8, "stopping an answer works", a)
+z = Chat(); z.frame()
+z.ask([say(1, "USE TOOLS")]); a = a0 = z.answer()
+z.ask([say(1, "[Previous conversation summary]: They picked blue"), say(1, "Paint it"), called("", a["tools"]), results(a["tools"])]); a = z.answer(); sent = json.dumps(asked[-1]["messages"])
+check(a["error"] is None and a["text"].startswith("Answer") and "They picked blue" in sent and "Paint it" in sent and "Continue with what you were doing" in sent and "out of" in sent, "a chat summed up in the middle of a task carries on with it", (a, sent))
+n = len(asked); z.ask([say(1, "[Previous conversation summary]: They picked blue"), say(1, "Paint it"), called("", a0["tools"]), results(a0["tools"]), say(2, a["text"]), say(1, "Nice")]); a = z.answer()
+check("conversation_so_far" in json.dumps(asked[-1]) and json.dumps(asked[-1]["messages"]).count("conversation_so_far>") == 2 and len(asked[-1]["messages"]) > 2, "and then stays in the same conversation", a)
 def latest(): return [b for b in asked[-1]["messages"][-1]["content"]]
 NOTE = "<system_notification>Shell finished</system_notification>\n<user_query>Briefly inform the user</user_query>"
 w = Chat(); w.frame(); W = [say(1, "USE TOOLS")]; w.ask(W); a = w.answer()
