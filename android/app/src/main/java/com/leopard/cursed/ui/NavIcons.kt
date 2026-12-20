@@ -25,8 +25,12 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import kotlinx.coroutines.launch
 
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -148,6 +152,18 @@ private fun progress(t: Float, startMs: Float, durationMs: Float): Float =
     ((t - startMs) / durationMs).coerceIn(0f, 1f)
 
 private const val VIEWPORT = 24f
+
+/** Material's outlined chat bubble facing the other way, with round inside corners and a solid tail. */
+val ChatBubbleIcon: ImageVector by lazy {
+    ImageVector.Builder("ChatBubble", 24.dp, 24.dp, VIEWPORT, VIEWPORT).addPath(
+        pathData = addPathNodes(
+            "M4,2H20C21.1,2 22,2.9 22,4V22L18,18H4C2.9,18 2,17.1 2,16V4C2,2.9 2.9,2 4,2Z" +
+                "M6,4C4.9,4 4,4.9 4,6V14C4,15.1 4.9,16 6,16H18C19.1,16 20,15.1 20,14V6C20,4.9 19.1,4 18,4Z"
+        ),
+        pathFillType = PathFillType.EvenOdd,
+        fill = SolidColor(Color.Black)
+    ).build()
+}
 
 private const val DOT_GAP_MS = 130f
 private const val DOT_HOP_MS = 340f

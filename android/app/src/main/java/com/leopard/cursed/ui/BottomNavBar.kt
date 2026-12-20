@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,7 +60,7 @@ sealed class BottomNavItem(
     /** Some icons fill more of their box than others; this evens them out. */
     val iconScale: Float = 1f
 ) {
-    object Chats : BottomNavItem("chats", "Chats", Icons.Outlined.ChatBubbleOutline, NavIconAnimation.Typing)
+    object Chats : BottomNavItem("chats", "Chats", ChatBubbleIcon, NavIconAnimation.Typing)
     object Usage : BottomNavItem("usage", "Usage", null, NavIconAnimation.Sweep)
     object Settings : BottomNavItem("settings", "Settings", Icons.Default.Settings, NavIconAnimation.Crank)
 }
