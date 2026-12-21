@@ -252,6 +252,10 @@ enum CursorMessages {
           when.bool(6, true)
         }
       }
+      // Cursor then says it's there every 5 seconds. Without that, 10 quiet
+      // minutes (a long command, or the Mac asleep) have it stop sending for
+      // good without noticing, and the chat waits for ever.
+      ready.bool(7, true)
       ready.bool(13, true)
       ready.bool(14, true)
     }

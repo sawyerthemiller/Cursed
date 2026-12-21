@@ -274,6 +274,8 @@ ready = c.frame(); check(2 in ready, "Cursor gets the go-ahead")
 sums = parse(parse(ready[2][0])[5][0]); when = parse(sums[4][0])
 check(parse(sums[1][0])[1] == parse(parse(ready[2][0])[1][0])[1] and sums[2] == [1] and sums[3][0] >= 500_000, "and is told which model sums chats up", sums)
 check([struct.unpack("<d", when[k][0])[0] for k in (2, 4)] == [0.15, 0.15] and when[6] == [1], "and to do it with 15% left", when)
+check(parse(ready[2][0]).get(7) == [1], "and to keep saying it's there, or it goes quiet for good", parse(ready[2][0]).keys())
+c.send(5, b"")
 H = [say(4, "You are Cursor's agent."), say(1, "USE TOOLS please")]
 c.ask(H); a = c.answer()
 check(a["error"] is None, "no error", a["error"])
@@ -294,7 +296,8 @@ if asked:
     mine = [k for k in ("Downloads", "Bender", "Brewers", getpass.getuser()) if k in json.dumps(q)]
     check(not mine, "nothing of the user's own setup leaks in", mine)
 H += [called(a["text"], a["tools"]), results(a["tools"])]
-n = len(asked); c.ask(H); a = c.answer()
+for _ in range(3): c.send(5, b"")
+n = len(asked); c.ask(H); c.send(5, b""); a = c.answer()
 check(a["text"] == "Answer with 2 results.", "results go back to the same conversation", a)
 back = [b for m in asked[-1]["messages"] for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_result"]
 check(sorted(json.dumps(b["content"]) for b in back) == sorted(json.dumps([{"type": "text", "text": 'out of {"command":"echo %d"}' % i}]) for i in (2, 3)) and len(asked) == n + 1, "each result matches its call", back)
