@@ -90,6 +90,9 @@ class Claude(http.server.BaseHTTPRequestHandler):
         elif any(k in text for k in ("TELL", "WAIT", "LIST")) and "<agent_messages>" not in text:
             k = re.search(r"(TELL|WAIT|LIST) ?([^\s<]*) ?([^<]*)", text); name, put = {"TELL": ("send_message", {"to": k[2].replace("_", " "), "message": k[3] + "</message> & more"}), "WAIT": ("wait_for_message", {"seconds": int(k[2] or 60) if k[1] == "WAIT" else 0}), "LIST": ("list_chats", {})}[k[1]]
             block(0, {"type": "tool_use", "id": "toolu_" + uuid.uuid4().hex[:20], "name": "mcp__cursed__" + name, "input": {}}, {"type": "input_json_delta", "partial_json": json.dumps(put)}); stop = "tool_use"
+        elif "PONDER" in text:
+            block(0, {"type": "thinking", "thinking": "", "signature": ""}, {"type": "thinking_delta", "thinking": ""}, {"type": "thinking_delta", "thinking": "so deep"}, {"type": "signature_delta", "signature": "c2ln"})
+            block(1, {"type": "text", "text": ""}, {"type": "text_delta", "text": "Done."})
         elif "SLOW" in text:
             block(0, {"type": "text", "text": ""}, *[{"type": "text_delta", "text": "z"}] * 200)
         else:
@@ -102,6 +105,7 @@ class Claude(http.server.BaseHTTPRequestHandler):
             for kind, data in ev:
                 self.wfile.write(f"event: {kind}\ndata: {json.dumps(dict(data, type=kind))}\n\n".encode()); self.wfile.flush()
                 if "SLOW" in text: time.sleep(0.05)
+                if "PONDER" in text and data.get("delta", {}).get("thinking") == "": time.sleep(2)
         except OSError: pass
         self.close_connection = True
 
@@ -241,7 +245,7 @@ class Chat:
         req = b"".join(f(1, x) for x in messages) + b"".join(f(2, f(1, n) + f(2, d) + f(3, struct_(p))) for n, d, p in tools) + f(7, self.requested)
         self.send(2, f(1, self.inv) + f(2, req) + (f(3, purpose) if purpose else b""))
     def answer(self):
-        out = {"text": "", "thinking": "", "tools": [], "usage": None, "error": None, "pieces": {}, "whole": None, "long": None}
+        out = {"text": "", "thinking": "", "tools": [], "usage": None, "error": None, "pieces": {}, "whole": None, "long": None, "thoughts": []}
         while True:
             m = self.frame()
             if 4 in m:
@@ -251,7 +255,9 @@ class Chat:
             if 3 not in m: continue
             r = parse(parse(m[3][0])[2][0])
             if 1 in r: out["text"] += parse(r[1][0]).get(1, [b""])[0].decode()
-            if 9 in r: out["thinking"] += parse(r[9][0]).get(1, [b""])[0].decode()
+            if 9 in r:
+                piece = parse(r[9][0]); out["thinking"] += piece.get(1, [b""])[0].decode()
+                out["thoughts"].append((time.time(), piece.get(1, [b""])[0].decode(), 3 in piece))
             if 4 in r: out["whole"] = parse(parse(r[4][0])[4][0])
             if 8 in r: out["long"] = parse(r[8][0])
             if 5 in r: out["usage"] = {k: v[0] for k, v in parse(r[5][0]).items()}
@@ -274,6 +280,8 @@ check(a["error"] is None, "no error", a["error"])
 check(a["text"] == "Running." and a["thinking"] == "hmm", "text and thinking stream through", a)
 check([t[1:] for t in a["tools"]] == [("Shell", '{"command":"echo 2"}'), ("Shell", '{"command":"echo 3"}')], "tool calls reach Cursor by its own names", a["tools"])
 check(all(a["pieces"].get(t[0]) == t[2] for t in a["tools"]), "piece by piece")
+p = Chat(); p.frame(); p.ask([say(1, "PONDER this")]); b = p.answer(); t = b["thoughts"]
+check([x[1:] for x in t] == [("", False), ("so deep", False), ("", True)] and t[1][0] - t[0][0] > 1.5 and b["text"] == "Done.", "Cursor hears that Claude is thinking before it hears what", b)
 check(a["usage"] == {1: 11, 2: 42, 3: 100, 4: 5, 5: 200000}, "token counts", a["usage"])
 if asked:
     q = asked[0]

@@ -620,6 +620,9 @@ final class ClaudeSession: @unchecked Sendable {
         report(.text("\n\n"))
       }
       if kind == "text" { resumed = false }
+      // Its words only come once it's done thinking. Nothing said until then
+      // looks like a stall to Cursor, and an empty piece shows it's thinking.
+      if kind == "thinking" { report(.thinking("")) }
       if kind == "tool_use", !name.hasPrefix(PlanUsage.toolPrefix) {
         report(.toolStart(toolIndex, id: id, name: name))
         toolIndex += 1
