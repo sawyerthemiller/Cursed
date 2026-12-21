@@ -106,9 +106,11 @@ class Claude(http.server.BaseHTTPRequestHandler):
         self.close_connection = True
 
 # A stand-in for Cursor's servers
-passed = []
+passed = []; live = set()
 class Cursor(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    def setup(self): live.add(self); super().setup()
+    def finish(self): live.discard(self); super().finish()
     def log_message(self, *a): pass
     def do_POST(self):
         if self.headers.get("Transfer-Encoding") == "chunked":
@@ -175,6 +177,14 @@ check(w.status == 426 and len(passed) == n, "WebSocket chats are turned back to 
 g = json.loads(parse(h.post("/aiserver.v1.AnalyticsService/BootstrapStatsig"))[1][-1])["feature_gates"]
 check(sum(x["value"] for x in g.values()) == 2 and g["other"]["value"] is False, "the local loop is switched on", g)
 check(Http("agentn.api5.cursor.sh").post("/Echo", b"x") == b"cursor:x", "other Cursor hosts work")
+time.sleep(0.5); n = len(live); u = Http(); same = []
+for i in range(40):
+    u.s.sendall(b"POST /aiserver.v1.X/Echo HTTP/1.1\r\nHost: api2.cursor.sh\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhi\r\n0\r\n\r\n")
+    while (line := u.r.readline()) != b"\r\n":
+        if line.lower().startswith(b"content-length"): size = int(line.split(b":")[1])
+    same.append(u.r.read(size) == b"cursor:hi")
+time.sleep(0.5); check(all(same) and len(live) - n <= 1, "requests sent in chunks don't leave connections open", len(live) - n)
+u.s.close(); u.r.close(); time.sleep(0.5); check(len(live) <= n, "nor does a client that's gone", (len(live), n))
 s = socket.create_connection(("127.0.0.1", port)); s.sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
 check(b" 400 " in s.recv(100), "a web page can't use it")
 

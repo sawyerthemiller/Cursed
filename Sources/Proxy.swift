@@ -229,7 +229,10 @@ final class Proxy: @unchecked Sendable {
 private final class Line {
   private let host: String
   private let open: Proxy.Upstream
+  /// Kept for the next request, and in use for this one. Each is in here for
+  /// as long as it's open: one that's only let go of never closes.
   private var conn: Conn?
+  private var busy: Conn?
 
   init(host: String, open: @escaping Proxy.Upstream) {
     self.host = host
@@ -238,7 +241,16 @@ private final class Line {
 
   func drop() {
     conn?.close()
+    busy?.close()
     conn = nil
+    busy = nil
+  }
+
+  private func fresh() async throws -> Conn {
+    drop()
+    let made = try await open(host)
+    busy = made
+    return made
   }
 
   /// Sends a request and reads the head of its answer. A kept connection may
@@ -248,17 +260,12 @@ private final class Line {
     head["Expect"] = nil
     if let kept = conn {
       conn = nil
+      busy = kept
       if let answer = try? await Self.exchange(kept, head, body) { return (kept, answer) }
-      kept.close()
     }
-    let fresh = try await open(host)
-    do {
-      guard let answer = try await Self.exchange(fresh, head, body) else { throw NetError(reason: "no answer from \(host)") }
-      return (fresh, answer)
-    } catch {
-      fresh.close()
-      throw error
-    }
+    let fresh = try await fresh()
+    guard let answer = try await Self.exchange(fresh, head, body) else { throw NetError(reason: "no answer from \(host)") }
+    return (fresh, answer)
   }
 
   private static func exchange(_ conn: Conn, _ head: HTTPHead, _ body: Data) async throws -> HTTPHead? {
@@ -282,6 +289,7 @@ private final class Line {
   }
 
   private func settle(_ used: Conn, _ answer: HTTPHead, _ framing: Framing) {
+    busy = nil
     if case .untilClose = framing { used.close() } else if answer.closes { used.close() } else { conn = used }
   }
 
@@ -312,13 +320,14 @@ private final class Line {
         (conn, answer) = try await ask(head, known)
       } else {
         // Too big to hold, or of no stated length: straight through.
-        conn = try await open(host)
+        conn = try await fresh()
         try await conn.write(head.data)
         try await client.body(framing, decoded: false) { try await conn.write($0) }
         guard let first = try await conn.head() else { throw NetError(reason: "no answer") }
         answer = first
       }
     } catch {
+      drop()
       try await client.write(HTTPHead(status: 502, "Bad Gateway", headers: [("Content-Length", "0"), ("Connection", "close")]).data)
       return false
     }
