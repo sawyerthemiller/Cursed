@@ -74,6 +74,11 @@ final class Hub: ObservableObject {
   private var deciding = false
   private var listening = false
   private var signIn: Process?
+  /// The engine the models were last listed from. The Claude app updates it
+  /// by itself, and a new one can bring new models, or a new one under a name
+  /// like "opus".
+  private var listedFrom: String?
+  private var watch: Task<Void, Never>?
 
   init() {
     engine = Engine(home: home)
@@ -126,8 +131,8 @@ final class Hub: ObservableObject {
   /// Looks at everything again. The first time, it also turns itself back on.
   func refresh() async {
     let engine = engine, certificate = certificate
-    let found = await Task.detached { (engine.path != nil, engine.account(), certificate.trusted) }.value
-    (engineFound, account, trusted) = found
+    let found = await Task.detached { (engine.path, engine.account(), certificate.trusted) }.value
+    (engineFound, account, trusted) = (found.0 != nil, found.1, found.2)
     lookAtCursor()
     startsAtLogin = SMAppService.mainApp.status == .enabled
     let first = !checked
@@ -136,7 +141,22 @@ final class Hub: ObservableObject {
     if first, defaults.object(forKey: "share with phones") as? Bool ?? true { await share(true) }
     addresses = Feed.addresses
     await turnOnFirstTime()
-    if account.signedIn, models.isEmpty || first { await listModels() }
+    if account.signedIn, models.isEmpty || first || found.0 != listedFrom { await listModels() }
+    if watch == nil {
+      watch = Task { [weak self] in
+        while !Task.isCancelled {
+          try? await Task.sleep(for: .seconds(300))
+          await self?.lookAtEngine()
+        }
+      }
+    }
+  }
+
+  /// Lists the models again once the Claude app has put a new engine in.
+  func lookAtEngine() async {
+    let engine = engine
+    guard account.signedIn, let path = await Task.detached(operation: { engine.path }).value, path != listedFrom else { return }
+    await listModels()
   }
 
   func lookAtCursor() {
@@ -162,8 +182,11 @@ final class Hub: ObservableObject {
     guard !listing else { return }
     listing = true
     defer { listing = false }
+    let engine = engine
+    let from = await Task.detached { engine.path }.value
     do {
       let list = try await engine.models(known: models)
+      listedFrom = from
       if !list.isEmpty {
         models = list
         defaults.set(try? JSONEncoder().encode(list), forKey: "known models")

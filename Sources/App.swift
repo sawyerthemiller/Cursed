@@ -72,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
   func menuNeedsUpdate(_ menu: NSMenu) {
     hub.lookAtCursor()
+    Task { await hub.lookAtEngine() }
     menu.removeAllItems()
     let note = NSMenuItem(title: hub.summary, action: nil, keyEquivalent: "")
     note.isEnabled = false
