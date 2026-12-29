@@ -77,6 +77,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     let note = NSMenuItem(title: hub.summary, action: nil, keyEquivalent: "")
     note.isEnabled = false
     menu.addItem(note)
+    for stamp in Answered.latest.prefix(4) {
+      let line = NSMenuItem(title: "Last \(stamp.asked.name) reply came from \(stamp.model) (\(stamp.at.formatted(date: .omitted, time: .shortened)))", action: nil, keyEquivalent: "")
+      line.isEnabled = false
+      menu.addItem(line)
+    }
     menu.addItem(.separator())
     let toggle = command("Use Claude in Cursor", #selector(toggle))
     toggle.state = hub.active ? .on : .off

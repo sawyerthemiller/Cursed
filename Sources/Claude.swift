@@ -24,6 +24,26 @@ enum ClaudeEvent: Sendable {
   case usage(ClaudeUsage)
 }
 
+/// Which model Anthropic says wrote the latest reply for each model picked in
+/// Cursor. Every reply carries it, so it shows the model really is that one.
+enum Answered {
+  struct Stamp: Sendable {
+    let asked: ClaudeModel
+    let model: String
+    let at: Date
+  }
+
+  private static let lock = NSLock()
+  private static var stamps: [String: Stamp] = [:]
+
+  static func note(_ asked: ClaudeModel, _ model: String) {
+    lock.withLock { stamps[asked.value] = Stamp(asked: asked, model: model, at: Date()) }
+  }
+
+  /// Newest first.
+  static var latest: [Stamp] { lock.withLock { stamps.values.sorted { $0.at > $1.at } } }
+}
+
 enum ClaudeStep: Sendable {
   case event(ClaudeEvent)
   case done
@@ -609,6 +629,8 @@ final class ClaudeSession: @unchecked Sendable {
       stopped = ""
       usage = ClaudeUsage()
       tally((event["message"] as? [String: Any])?["usage"])
+      // Replies the engine makes up itself, like a sign-in error, say "<synthetic>".
+      if let made = (event["message"] as? [String: Any])?["model"] as? String, made.hasPrefix("claude-") { Answered.note(model, made) }
     case "content_block_start":
       guard let block = event["content_block"] as? [String: Any], let kind = block["type"] as? String else { return }
       var name = block["name"] as? String ?? ""
