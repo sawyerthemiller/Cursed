@@ -47,7 +47,7 @@ def value(v):
 def struct_(d): return b"".join(f(1, f(1, k) + f(2, value(v))) for k, v in d.items())
 
 # A stand-in for Claude's servers
-asked = []
+asked = []; betas = []
 class Claude(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
@@ -58,7 +58,7 @@ class Claude(http.server.BaseHTTPRequestHandler):
         if not self.path.startswith("/v1/messages") or "count_tokens" in self.path or not body.get("stream"):
             data = b'{"input_tokens":1}'
             self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
-        asked.append(body)
+        asked.append(body); betas.append(self.headers.get("anthropic-beta", ""))
         last = [m for m in body["messages"] if m["role"] == "user"][-1]["content"]
         if "TOO LONG" in json.dumps(last):
             data = json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message": "prompt is too long: 1000500 tokens > 1000000 maximum"}}).encode()
@@ -93,12 +93,14 @@ class Claude(http.server.BaseHTTPRequestHandler):
         elif "PONDER" in text:
             block(0, {"type": "thinking", "thinking": "", "signature": ""}, {"type": "thinking_delta", "thinking": ""}, {"type": "thinking_delta", "thinking": "so deep"}, {"type": "signature_delta", "signature": "c2ln"})
             block(1, {"type": "text", "text": ""}, {"type": "text_delta", "text": "Done."})
+        elif "REFUSE" in text:
+            block(0, {"type": "text", "text": ""}, {"type": "text_delta", "text": "Sure, first"}); stop = "refusal"
         elif "SLOW" in text:
             block(0, {"type": "text", "text": ""}, *[{"type": "text_delta", "text": "z"}] * 200)
         else:
             results = [b for b in last if isinstance(b, dict) and b["type"] == "tool_result"] if not isinstance(last, str) else []
             block(0, {"type": "text", "text": ""}, {"type": "text_delta", "text": f"Answer with {len(results)} results."})
-        ev.append(("message_delta", {"delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 42}}))
+        ev.append(("message_delta", {"delta": {"stop_reason": stop, "stop_sequence": None, **({"stop_details": {"type": "refusal", "category": "cyber", "explanation": "This request was declined because it could enable cyber harm."}} if stop == "refusal" else {})}, "usage": {"output_tokens": 42}}))
         ev.append(("message_stop", {}))
         self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Connection", "close"); self.end_headers()
         try:
@@ -295,6 +297,7 @@ if asked:
     check("You are Cursor's agent." in system and LONG.strip() in system, "the system prompt and long tool notes arrive")
     mine = [k for k in ("Downloads", "Bender", "Brewers", getpass.getuser()) if k in json.dumps(q)]
     check(not mine, "nothing of the user's own setup leaks in", mine)
+    check("fallbacks" not in q and "fallback" not in betas[0], "Anthropic isn't asked to hand a declined request to another model", (q.get("fallbacks"), betas[0]))
 H += [called(a["text"], a["tools"]), results(a["tools"])]
 for _ in range(3): c.send(5, b"")
 n = len(asked); c.ask(H); c.send(5, b""); a = c.answer()
@@ -320,6 +323,8 @@ n = len(asked); d.ask([say(1, "TOO LONG")], purpose=1, tools=[]); a = d.answer()
 check(a["long"] and a["long"][3] == [1] and a["long"][5] == [2] and a["error"] is None and a["whole"] is None and len(asked) == n + 1, "one that's too long says so, and Cursor can send less", (a, len(asked) - n))
 d.ask([say(1, "BROKEN")], purpose=1, tools=[]); a = d.answer()
 check("something broke" in a["error"] and a["code"] == 10 and a["whole"] is None, "one that fails is called off, so the chat is kept", a)
+n = len(asked); r = Chat(); r.frame(); r.ask([say(1, "REFUSE this")]); refused = r.answer()
+check(refused["error"] is not None and "declined" in refused["error"] and "cyber" in refused["error"] and len(asked) == n + 1, "a declined request says so, and isn't tried on another model", (refused["error"], refused["text"], len(asked) - n))
 d.ask(R + [say(2, "Answer with 0 results."), say(1, "SLOW")])
 while True:
     m = d.frame()

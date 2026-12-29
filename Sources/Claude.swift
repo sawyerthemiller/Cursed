@@ -110,6 +110,11 @@ final class Engine: @unchecked Sendable {
       "MCP_TOOL_TIMEOUT": "86400000",
       "MAX_MCP_OUTPUT_TOKENS": "1000000",
       "ENABLE_TOOL_SEARCH": "false",
+      // When a safety check declines a request, the engine would quietly ask
+      // another model, and the chat stays on it for a while. The model picked
+      // in Cursor answers, or the chat says it declined.
+      "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK": "1",
+      "CLAUDE_CODE_DISABLE_REFUSAL_RETRY": "1",
     ]
     for name in ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG"] { result[name] = mine[name] }
     return result.merging(extra) { $1 }
@@ -333,6 +338,8 @@ final class ClaudeSession: @unchecked Sendable {
   private var blocks: [Int: (index: Int, kind: String, id: String, name: String, input: String)] = [:]
   private var toolIndex = 0
   private var stopped = ""
+  /// What to tell Cursor when a safety check declined the reply.
+  private var declined: String?
 
   // Tools Claude has asked for, and answers from Cursor
   private var awaited: Set<String> = []
@@ -602,7 +609,9 @@ final class ClaudeSession: @unchecked Sendable {
       guard message["parent_tool_use_id"] as? String == nil, let event = message["event"] as? [String: Any] else { return }
       stream(event)
     case "result":
-      if message["is_error"] as? Bool == true || (message["subtype"] as? String ?? "success") != "success" {
+      if let declined {
+        fail(declined)
+      } else if message["is_error"] as? Bool == true || (message["subtype"] as? String ?? "success") != "success" {
         fail(Self.explain(message))
       } else if asking, let letters = mail?.take(conversation), !letters.isEmpty {
         // Something came in as Claude was finishing, and it can't be woken later.
@@ -627,6 +636,7 @@ final class ClaudeSession: @unchecked Sendable {
     case "message_start":
       blocks = [:]
       stopped = ""
+      declined = nil
       usage = ClaudeUsage()
       tally((event["message"] as? [String: Any])?["usage"])
       // Replies the engine makes up itself, like a sign-in error, say "<synthetic>".
@@ -642,6 +652,9 @@ final class ClaudeSession: @unchecked Sendable {
         report(.text("\n\n"))
       }
       if kind == "text" { resumed = false }
+      // Where Anthropic had another model take over. It's off, but if it happens
+      // anyway, the reply came from that model and not the one that started it.
+      if kind == "fallback", let to = (block["to"] as? [String: Any])?["model"] as? String { Answered.note(model, to) }
       // Its words only come once it's done thinking. Nothing said until then
       // looks like a stall to Cursor, and an empty piece shows it's thinking.
       if kind == "thinking" { report(.thinking("")) }
@@ -672,7 +685,14 @@ final class ClaudeSession: @unchecked Sendable {
       default: break
       }
     case "message_delta":
-      stopped = (event["delta"] as? [String: Any])?["stop_reason"] as? String ?? stopped
+      let delta = event["delta"] as? [String: Any]
+      stopped = delta?["stop_reason"] as? String ?? stopped
+      if stopped == "refusal" {
+        let details = delta?["stop_details"] as? [String: Any] ?? event["stop_details"] as? [String: Any] ?? [:]
+        let category = (details["category"] as? String).map { " (\($0))" } ?? ""
+        let why = (details["explanation"] as? String).map { " \($0)" } ?? ""
+        declined = "\(model.name)'s safety check declined this message\(category).\(why) Cursed doesn't let a different model answer in its place, so nothing else was tried. Rephrase it, or pick another model for this chat."
+      }
       tally(event["usage"])
     case "message_stop" where stopped == "tool_use" && awaited.isEmpty: resumed = true
     case "message_stop":
