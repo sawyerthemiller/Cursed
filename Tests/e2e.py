@@ -324,7 +324,7 @@ check(a["long"] and a["long"][3] == [1] and a["long"][5] == [2] and a["error"] i
 d.ask([say(1, "BROKEN")], purpose=1, tools=[]); a = d.answer()
 check("something broke" in a["error"] and a["code"] == 10 and a["whole"] is None, "one that fails is called off, so the chat is kept", a)
 n = len(asked); r = Chat(); r.frame(); r.ask([say(1, "REFUSE this")]); refused = r.answer()
-check(refused["error"] is not None and "declined" in refused["error"] and "cyber" in refused["error"] and len(asked) == n + 1, "a declined request says so, and isn't tried on another model", (refused["error"], refused["text"], len(asked) - n))
+check(refused["error"] is None and refused["text"].endswith("in Cursed's menu first.") and "\n\nSwitch the model to Opus 4.8 or start a new chat" in refused["text"] and "(cyber)" in refused["text"] and len(asked) == n + 1, "a declined request says so in the chat, and isn't tried on another model", (refused["error"], refused["text"], len(asked) - n))
 d.ask(R + [say(2, "Answer with 0 results."), say(1, "SLOW")])
 while True:
     m = d.frame()

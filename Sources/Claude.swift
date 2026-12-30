@@ -610,7 +610,13 @@ final class ClaudeSession: @unchecked Sendable {
       stream(event)
     case "result":
       if let declined {
-        fail(declined)
+        // Said in the chat, as Claude's reply: Cursor takes an error for a
+        // server fault, sends the message again three times, and then shows
+        // only that the server failed.
+        self.declined = nil
+        report(.text((said.isEmpty ? "" : "\n\n") + declined))
+        report(.textEnd)
+        finish(.done)
       } else if message["is_error"] as? Bool == true || (message["subtype"] as? String ?? "success") != "success" {
         fail(Self.explain(message))
       } else if asking, let letters = mail?.take(conversation), !letters.isEmpty {
@@ -690,8 +696,10 @@ final class ClaudeSession: @unchecked Sendable {
       if stopped == "refusal" {
         let details = delta?["stop_details"] as? [String: Any] ?? event["stop_details"] as? [String: Any] ?? [:]
         let category = (details["category"] as? String).map { " (\($0))" } ?? ""
-        let why = (details["explanation"] as? String).map { " \($0)" } ?? ""
-        declined = "\(model.name)'s safety check declined this message\(category).\(why) Cursed doesn't let a different model answer in its place, so nothing else was tried. Rephrase it, or pick another model for this chat."
+        // Opus 4.8 is what Anthropic would have handed it to, and it can take
+        // over the chat. It may need turning on in Cursed's menu first.
+        let instead = model.value.contains("opus-4-8") ? "another model" : "Opus 4.8"
+        declined = "Switch the model to \(instead) or start a new chat, as \(model.name)'s safety classifier\(category) won't let this one continue on \(model.name). If \(instead == "Opus 4.8" ? "Opus 4.8 isn't" : "the one you want isn't") in Cursor's model list, turn it on in Cursed's menu first."
       }
       tally(event["usage"])
     case "message_stop" where stopped == "tool_use" && awaited.isEmpty: resumed = true
