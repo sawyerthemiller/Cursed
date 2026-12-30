@@ -31,8 +31,13 @@ struct SetupView: View {
           SectionDivider()
           phone
           SectionDivider()
-          SwitchRow(title: "Start at login", description: "Opens quietly in the menu bar.",
-                    checked: Binding { hub.startsAtLogin } set: { hub.setStartsAtLogin($0) })
+          if #available(macOS 13, *) {
+            SwitchRow(title: "Start at login", description: "Opens quietly in the menu bar.",
+                      checked: Binding { hub.startsAtLogin } set: { hub.setStartsAtLogin($0) })
+          } else {
+            // macOS 12 has no way for an app to add itself without a helper app.
+            ScreenTip("To open Cursed at login, add it in System Preferences > Users & Groups > Login Items.", icon: .info)
+          }
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 24)
@@ -55,10 +60,20 @@ struct SetupView: View {
 
   @ViewBuilder private var steps: some View {
     title("Set up")
-    StepRow(1, "Claude app", done: hub.engineFound,
-            hub.engineFound ? "Its engine is ready." : "Install it, then open its Code tab once.") {
-      if !hub.engineFound, hub.checked {
-        RowButton("Get it", icon: .openInNew) { NSWorkspace.shared.open(URL(string: "https://claude.ai/download")!) }
+    if OldEngine.needed {
+      // This Mac can't run the Claude app's engine, so Cursed gets Claude Code 2.1.112 itself.
+      StepRow(1, "Claude engine", done: hub.engineFound,
+              hub.engineFound ? "Claude Code \(OldEngine.version) is ready, run with Node.js." : hub.engineMissing) {
+        if !hub.engineFound, hub.engineMissing == OldEngine.needsNode {
+          RowButton("Get Node.js", icon: .openInNew) { NSWorkspace.shared.open(URL(string: "https://nodejs.org")!) }
+        }
+      }
+    } else {
+      StepRow(1, "Claude app", done: hub.engineFound,
+              hub.engineFound ? "Its engine is ready." : "Install it, then open its Code tab once.") {
+        if !hub.engineFound, hub.checked {
+          RowButton("Get it", icon: .openInNew) { NSWorkspace.shared.open(URL(string: "https://claude.ai/download")!) }
+        }
       }
     }
     StepRow(2, "Claude account", done: hub.account.signedIn, accountNote) {

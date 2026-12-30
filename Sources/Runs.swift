@@ -47,7 +47,7 @@ actor Runs {
     waiting.removeValue(forKey: append.request)?.forEach { $0.resume() }
     // Long enough for any chat turn, and it stops the list growing for ever.
     Task {
-      try? await Task.sleep(for: .seconds(route.isHere ? 6 * 3600 : 900))
+      try? await Task.sleep(seconds: route.isHere ? 6 * 3600 : 900)
       forget(append.request)
     }
     if case .here = route { return true }
@@ -61,7 +61,7 @@ actor Runs {
   func frames(_ request: String) async -> AsyncStream<Data>? {
     if routes[request] == nil {
       Task {
-        try? await Task.sleep(for: .seconds(15))
+        try? await Task.sleep(seconds: 15)
         waiting.removeValue(forKey: request)?.forEach { $0.resume() }
       }
       await withCheckedContinuation { waiting[request, default: []].append($0) }

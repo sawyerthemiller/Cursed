@@ -169,7 +169,7 @@ public struct EmbossedText: View {
         .task(id: trigger) {
             spread = 0
             // Partway into the page's own fade-in (300 ms), so the pop is already going as it appears.
-            try? await Task.sleep(for: .milliseconds(150))
+            try? await Task.sleep(seconds: Double(150) / 1000)
             // Compose's medium-bouncy, very-low-stiffness spring.
             withAnimation(.interpolatingSpring(mass: 1, stiffness: 50, damping: 7.07)) { spread = 1 }
         }

@@ -21,8 +21,8 @@ struct CursorApp {
     sha256: "59f0807841ac572a97bea8a6459912e9a38f361ba068b755c7f01e0236675239")
 
   static let standardData = [
-    URL.applicationSupportDirectory.appending(path: "Cursor"),
-    URL.homeDirectory.appending(path: ".cursor"),
+    URL.supportFolder.adding("Cursor"),
+    URL.home.adding(".cursor"),
   ]
 
   let app: URL
@@ -37,7 +37,7 @@ struct CursorApp {
   }
 
   static func version(of app: URL) -> String? {
-    guard let data = try? Data(contentsOf: app.appending(path: "Contents/Info.plist")),
+    guard let data = try? Data(contentsOf: app.adding("Contents/Info.plist")),
           let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return nil }
     return info["CFBundleShortVersionString"] as? String
   }
@@ -52,7 +52,7 @@ struct CursorApp {
     let files = FileManager.default
     let name = "Cursor \(build.version)"
     try home.make("download")
-    let folder = home.file("download"), image = folder.appending(path: "Cursor.dmg"), mount = folder.appending(path: "image")
+    let folder = home.file("download"), image = folder.adding("Cursor.dmg"), mount = folder.adding("image")
     defer { try? files.removeItem(at: folder) }
 
     say("Downloading \(name)…")
@@ -76,8 +76,8 @@ struct CursorApp {
     // On the same disk as the app, so that the swap itself is instant.
     let staging = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true)
     defer { try? files.removeItem(at: staging) }
-    let fresh = staging.appending(path: "Cursor.app")
-    guard run("/usr/bin/ditto", [mount.appending(path: "Cursor.app").path, fresh.path]).status == 0, Self.version(of: fresh) == build.version else {
+    let fresh = staging.adding("Cursor.app")
+    guard run("/usr/bin/ditto", [mount.adding("Cursor.app").path, fresh.path]).status == 0, Self.version(of: fresh) == build.version else {
       throw NetError(reason: "\(name) couldn't be copied to this Mac. There may not be enough space.")
     }
 
@@ -101,12 +101,15 @@ struct CursorApp {
   private func backUp() throws {
     let there = data.filter { FileManager.default.fileExists(atPath: $0.path) }
     guard !there.isEmpty else { return }
-    let stamp = Date().formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)", timeZone: .current, calendar: .current))
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.dateFormat = "yyyy-MM-dd HH.mm.ss"
+    let stamp = format.string(from: Date())
     let name = "Cursor backups/\(stamp), from \(Self.version(of: app) ?? "before")"
     try home.make(name)
     let files = FileManager(), copier = Copier()
     files.delegate = copier
-    for folder in there { try files.copyItem(at: folder, to: home.file(name).appending(path: folder.lastPathComponent)) }
+    for folder in there { try files.copyItem(at: folder, to: home.file(name).adding(folder.lastPathComponent)) }
   }
 
   private static func fingerprint(_ file: URL) throws -> String {

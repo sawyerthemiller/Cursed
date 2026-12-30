@@ -157,9 +157,18 @@ public extension View {
         let extra = max(0, style.lineHeight - font.lineHeight)
         return self
             .font(Roboto.font(style.size, weight: weight ?? style.weight))
-            .tracking(style.tracking)
+            .modifier(Tracking(amount: style.tracking))
             .lineSpacing(extra)
             .padding(.vertical, extra / 2)
+    }
+}
+
+/// Letter spacing, which views only take from macOS 13. On 12 the text is a touch tighter.
+private struct Tracking: ViewModifier {
+    let amount: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(macOS 13, *) { content.tracking(amount) } else { content }
     }
 }
 

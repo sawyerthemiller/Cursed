@@ -9,7 +9,7 @@ struct CursorSettings {
   let file: URL
   let home: Home
 
-  static let standardFile = URL.applicationSupportDirectory.appending(path: "Cursor/User/settings.json")
+  static let standardFile = URL.supportFolder.adding("Cursor/User/settings.json")
 
   private static let keys = [
     "http.proxy", "http.proxyKerberosServicePrincipal", "http.proxySupport",

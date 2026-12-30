@@ -266,7 +266,7 @@ final class Feed: @unchecked Sendable {
           }
         } else { lock.withLock { stale = true } }
       }
-      try? await Task.sleep(for: .seconds(2))
+      try? await Task.sleep(seconds: 2)
     }
   }
 
@@ -299,7 +299,7 @@ final class Feed: @unchecked Sendable {
 
   private func greet(_ phone: Conn) async throws {
     let slow = Task {
-      try await Task.sleep(for: .seconds(10))
+      try await Task.sleep(seconds: 10)
       phone.close()
     }
     let head = try await phone.head()
@@ -316,7 +316,7 @@ final class Feed: @unchecked Sendable {
     // Lets the phone know this Mac is still here, and this Mac that the phone is.
     let pulse = Task {
       while true {
-        try await Task.sleep(for: .seconds(10))
+        try await Task.sleep(seconds: 10)
         do { try await phone.write(Self.data(Line(type: "beat"))) } catch {
           phone.close()
           throw error

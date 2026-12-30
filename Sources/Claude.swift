@@ -69,14 +69,24 @@ final class Engine: @unchecked Sendable {
 
   static let missing = "The Claude app's engine wasn't found. Open the Claude app, go to its Code tab once, then try again."
 
+  /// What to start: the Claude app's engine, or Node and Claude Code 2.1.112
+  /// on a Mac where that can't run.
+  var command: [String]? { OldEngine.needed ? OldEngine.command(home) : appPath.map { [$0] } }
+  /// Which engine it is, to notice when it changes.
+  var path: String? { command?.last }
+  /// What to tell the user when there's none.
+  var missing: String { !OldEngine.needed ? Self.missing : OldEngine.node == nil ? OldEngine.needsNode : OldEngine.notYet }
+
+  func installOld() async throws { try await OldEngine.install(home) }
+
   /// The newest copy the Claude app has, if it's really Anthropic's.
-  var path: String? {
-    let root = URL.applicationSupportDirectory.appending(path: "Claude/claude-code")
+  private var appPath: String? {
+    let root = URL.supportFolder.adding("Claude/claude-code")
     func list(_ url: URL) -> [URL] { (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? [] }
     let versions = list(root).sorted { $0.lastPathComponent.compare($1.lastPathComponent, options: .numeric) == .orderedDescending }
     for version in versions {
       for folder in [version] + list(version) {
-        let path = folder.appending(path: "claude.app/Contents/MacOS/claude").path
+        let path = folder.adding("claude.app/Contents/MacOS/claude").path
         if FileManager.default.isExecutableFile(atPath: path), genuine(path) { return path }
       }
     }
@@ -126,20 +136,20 @@ final class Engine: @unchecked Sendable {
     for name in ["claude", "work"] { try home.make(name) }
   }
 
-  func process(_ arguments: [String]) throws -> Process {
-    guard let path else { throw NetError(reason: Self.missing) }
+  func process(_ arguments: [String], model: String? = nil) throws -> Process {
+    guard let command else { throw NetError(reason: missing) }
     try prepare()
     let process = Process()
-    process.executableURL = URL(fileURLWithPath: path)
-    process.arguments = arguments
-    process.environment = environment
+    process.executableURL = URL(fileURLWithPath: command[0])
+    process.arguments = Array(command.dropFirst()) + arguments
+    process.environment = environment.merging(OldEngine.environment(model: model)) { $1 }
     process.currentDirectoryURL = workFolder
     return process
   }
 
   func account() -> Account {
-    guard let path, (try? prepare()) != nil else { return Account(signedIn: false, plan: "") }
-    let output = run(path, ["auth", "status"], environment: environment)
+    guard let command, (try? prepare()) != nil else { return Account(signedIn: false, plan: "") }
+    let output = run(command[0], Array(command.dropFirst()) + ["auth", "status"], environment: environment)
     let status = try? JSONSerialization.jsonObject(with: Data(output.text.utf8)) as? [String: Any]
     return Account(signedIn: status?["loggedIn"] as? Bool == true, plan: (status?["subscriptionType"] as? String ?? "").capitalized)
   }
@@ -155,7 +165,7 @@ final class Engine: @unchecked Sendable {
   }
 
   func signOut() {
-    if let path { run(path, ["auth", "logout"], environment: environment) }
+    if let command { run(command[0], Array(command.dropFirst()) + ["auth", "logout"], environment: environment) }
   }
 
   /// The models this account can use, and how much each can hold. No question
@@ -178,7 +188,7 @@ final class Engine: @unchecked Sendable {
     }
     try ask("models", ["subtype": "initialize"])
     let limit = Task {
-      try await Task.sleep(for: .seconds(30))
+      try await Task.sleep(seconds: 30)
       process.terminate()
     }
     defer { limit.cancel() }
@@ -191,6 +201,11 @@ final class Engine: @unchecked Sendable {
       switch id {
       case "models":
         list = (body?["models"] as? [[String: Any]] ?? []).compactMap(Self.model)
+        if OldEngine.needed {
+          // Its own short names are older models, and it doesn't know the newest.
+          let mine = OldEngine.models.map(\.value)
+          list = OldEngine.models + list.filter { !mine.contains($0.value) && OldEngine.ids[$0.value] == nil }
+        }
         for at in list.indices where list[at].value.hasPrefix("claude-") {
           list[at].window = known.first { $0.value == list[at].value }?.window
         }
@@ -204,7 +219,7 @@ final class Engine: @unchecked Sendable {
       }
       while at < list.count, list[at].window != nil { at += 1 }
       if at >= list.count { break }
-      try ask("switch", ["subtype": "set_model", "model": list[at].value])
+      try ask("switch", ["subtype": "set_model", "model": OldEngine.id(list[at].value)])
     }
     if !list.isEmpty { return list }
     throw NetError(reason: "The Claude engine didn't list its models.")
@@ -212,6 +227,8 @@ final class Engine: @unchecked Sendable {
 
   /// How much of the plan is used. No question is put to Claude for this either.
   func usage() async throws -> PlanUsage.Report? {
+    // Claude Code 2.1.112 can't look it up.
+    if OldEngine.needed { return nil }
     let process = try process([
       "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
       "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--tools", "",
@@ -227,7 +244,7 @@ final class Engine: @unchecked Sendable {
       try input.fileHandleForWriting.write(contentsOf: try JSONSerialization.data(withJSONObject: message) + Data("\n".utf8))
     }
     let limit = Task {
-      try await Task.sleep(for: .seconds(30))
+      try await Task.sleep(seconds: 30)
       process.terminate()
     }
     defer { limit.cancel() }
@@ -497,7 +514,7 @@ final class ClaudeSession: @unchecked Sendable {
     // The engine describes the folder it was started in, which is an empty one.
     system += "\n\nAn Environment note may give a primary working directory of \(engine.workFolder.path) and say whether it is a git repository. That is only where this conversation is hosted. The user's project is the workspace described by the messages and tools in this conversation, so never use that folder."
     try engine.prepare()
-    let prompt = engine.workFolder.appending(path: "prompt-\(UUID().uuidString)")
+    let prompt = engine.workFolder.adding("prompt-\(UUID().uuidString)")
     guard FileManager.default.createFile(atPath: prompt.path, contents: Data(system.utf8), attributes: [.posixPermissions: 0o600]) else {
       throw NetError(reason: "Cursed couldn't write to its own folder.")
     }
@@ -509,10 +526,12 @@ final class ClaudeSession: @unchecked Sendable {
       "--mcp-config", CursorMessages.json(arrangement),
       // None of the engine's own tools: only Cursor touches the user's files.
       "--tools", "", "--allowedTools", servers.map { "mcp__\($0)" }.joined(separator: ","),
-      "--thinking-display", "summarized", "--model", model.value, "--system-prompt-file", prompt.path,
+      "--thinking-display", "summarized", "--model", OldEngine.id(model.value), "--system-prompt-file", prompt.path,
     ]
     if let effort { arguments += ["--effort", effort] }
-    let process = try engine.process(arguments)
+    // Claude Code 2.1.112 would otherwise ask Haiku to name each chat.
+    if OldEngine.needed { arguments += ["--name", "Cursed", "--disallowedTools", OldEngine.unwanted] }
+    let process = try engine.process(arguments, model: OldEngine.id(model.value))
     // A side job too long for Claude is for Cursor to cut down, not for the
     // engine to sum up first and then answer something else.
     if once { process.environment?["DISABLE_COMPACT"] = "1" }

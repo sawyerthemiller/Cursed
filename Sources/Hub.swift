@@ -36,6 +36,9 @@ final class Hub: ObservableObject {
   private static let cursorID = "com.todesktop.230313mzl4w4u92"
 
   @Published private(set) var engineFound = false
+  /// Why there's no engine yet.
+  @Published private(set) var engineMissing = ""
+  private var gettingEngine = false
   @Published private(set) var account = Engine.Account(signedIn: false, plan: "")
   @Published private(set) var trusted = false
   @Published private(set) var cursorFound = false
@@ -131,10 +134,12 @@ final class Hub: ObservableObject {
   /// Looks at everything again. The first time, it also turns itself back on.
   func refresh() async {
     let engine = engine, certificate = certificate
+    await getOldEngine()
     let found = await Task.detached { (engine.path, engine.account(), certificate.trusted) }.value
+    engineMissing = found.0 == nil ? await Task.detached { engine.missing }.value : ""
     (engineFound, account, trusted) = (found.0 != nil, found.1, found.2)
     lookAtCursor()
-    startsAtLogin = SMAppService.mainApp.status == .enabled
+    if #available(macOS 13, *) { startsAtLogin = SMAppService.mainApp.status == .enabled }
     let first = !checked
     checked = true
     if first, wanted { await turnOn() }
@@ -145,11 +150,21 @@ final class Hub: ObservableObject {
     if watch == nil {
       watch = Task { [weak self] in
         while !Task.isCancelled {
-          try? await Task.sleep(for: .seconds(300))
+          try? await Task.sleep(seconds: 300)
           await self?.lookAtEngine()
         }
       }
     }
+  }
+
+  /// On a Mac that runs Claude Code 2.1.112, gets it from npm the first time.
+  private func getOldEngine() async {
+    let engine = engine
+    guard OldEngine.needed, !gettingEngine,
+          await Task.detached(operation: { engine.path == nil && OldEngine.node != nil }).value else { return }
+    gettingEngine = true
+    defer { gettingEngine = false }
+    do { try await engine.installOld() } catch { problem = error.localizedDescription }
   }
 
   /// Lists the models again once the Claude app has put a new engine in.
@@ -369,14 +384,14 @@ final class Hub: ObservableObject {
 
   func quitRival() async {
     rival?.terminate()
-    try? await Task.sleep(for: .seconds(2))
+    try? await Task.sleep(seconds: 2)
     lookAtCursor()
   }
 
   /// Asks Cursor to close, as Quit in its menu would.
   private func quitCursor() async throws {
     cursors.forEach { $0.terminate() }
-    for _ in 0..<60 where !cursors.isEmpty { try? await Task.sleep(for: .seconds(0.5)) }
+    for _ in 0..<60 where !cursors.isEmpty { try? await Task.sleep(seconds: 0.5) }
     guard cursors.isEmpty else { throw NetError(reason: "Cursor is still open. It may be asking about unsaved work.") }
   }
 
@@ -417,7 +432,7 @@ final class Hub: ObservableObject {
         let updater = "\(Self.cursorID).ShipIt"
         for _ in 0..<120 {
           if await Task.detached(operation: { run("/usr/bin/pgrep", ["-f", updater]).status != 0 }).value { return }
-          try await Task.sleep(for: .seconds(0.5))
+          try await Task.sleep(seconds: 0.5)
         }
         throw NetError(reason: "Cursor is still updating itself. Try again in a few minutes.")
       }
@@ -433,6 +448,7 @@ final class Hub: ObservableObject {
   }
 
   func setStartsAtLogin(_ on: Bool) {
+    guard #available(macOS 13, *) else { return }
     do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch { problem = error.localizedDescription }
     startsAtLogin = SMAppService.mainApp.status == .enabled
   }

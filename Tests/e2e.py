@@ -143,6 +143,9 @@ def serve(handler):
     return s.server_port
 
 home = tempfile.mkdtemp(prefix="cursed-test-")
+# CURSED_OLD_ENGINE=1 OLD_ENGINE=path/to/package tries Claude Code 2.1.112, unpacked from npm, instead.
+if "OLD_ENGINE" in __import__("os").environ:
+    __import__("shutil").copytree(__import__("os").environ["OLD_ENGINE"], home + "/engine-2.1.112/package")
 app = subprocess.Popen([sys.argv[1], "proxy", home, str(serve(Claude)), str(serve(Cursor))], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 port, feed_port = map(int, app.stdout.readline().split()[1:])
 trust = ssl.create_default_context(cafile=home + "/ca.crt")

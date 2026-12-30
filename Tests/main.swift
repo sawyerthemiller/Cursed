@@ -11,9 +11,9 @@ func expect(_ got: String, _ wanted: String, _ what: String) {
 }
 
 if arguments[1] == "settings" {
-  let folder = FileManager.default.temporaryDirectory.appending(path: "cursed-\(UUID().uuidString)")
+  let folder = FileManager.default.temporaryDirectory.adding("cursed-\(UUID().uuidString)")
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-  let file = folder.appending(path: "settings.json")
+  let file = folder.adding("settings.json")
   let settings = CursorSettings(file: file, home: Home(folder: folder))
   let ours = "http://127.0.0.1:1"
   func read() -> String { (try? String(contentsOf: file, encoding: .utf8)) ?? "(none)" }
@@ -64,7 +64,7 @@ if arguments[1] == "ask" {
     case .event(.text(let text)): print(text, terminator: "")
     case .event(.toolStart(_, _, let name)): print("[tool for Cursor: \(name)]")
     case .event: break
-    case .done, .failed: print("\n\(step)"); claude.endAll(); try await Task.sleep(for: .seconds(1)); exit(0)
+    case .done, .failed: print("\n\(step)"); claude.endAll(); try await Task.sleep(seconds: 1); exit(0)
     }
   }
 }
@@ -89,26 +89,26 @@ if arguments[1] == "usage" {
 // With a path, uses that copy of the real download; without, a stand-in.
 if arguments[1] == "replace" {
   let files = FileManager.default
-  let folder = files.temporaryDirectory.appending(path: "cursed-\(UUID().uuidString)")
+  let folder = files.temporaryDirectory.adding("cursed-\(UUID().uuidString)")
   defer { try? files.removeItem(at: folder) }
   func put(_ text: String, _ path: String) throws {
-    let file = folder.appending(path: path)
+    let file = folder.adding(path)
     try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
     try text.write(to: file, atomically: true, encoding: .utf8)
   }
   func app(_ version: String, _ path: String) throws {
     try put("<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleShortVersionString</key><string>\(version)</string></dict></plist>", "\(path)/Contents/Info.plist")
   }
-  func get(_ path: String) -> String { (try? String(contentsOf: folder.appending(path: path), encoding: .utf8)) ?? "(none)" }
-  let installed = folder.appending(path: "Applications/Cursor.app"), binned = folder.appending(path: "bin/Cursor.app")
-  try files.createDirectory(at: folder.appending(path: "bin"), withIntermediateDirectories: true)
+  func get(_ path: String) -> String { (try? String(contentsOf: folder.adding(path), encoding: .utf8)) ?? "(none)" }
+  let installed = folder.adding("Applications/Cursor.app"), binned = folder.adding("bin/Cursor.app")
+  try files.createDirectory(at: folder.adding("bin"), withIntermediateDirectories: true)
   var build: CursorApp.Build
   if arguments.count > 2 {
     build = .init(version: CursorApp.made.version, url: URL(fileURLWithPath: arguments[2]), sha256: CursorApp.made.sha256)
   } else {
     try app(CursorApp.made.version, "image/Cursor.app")
-    let image = folder.appending(path: "new.dmg")
-    run("/usr/bin/hdiutil", ["create", "-srcfolder", folder.appending(path: "image").path, "-format", "UDZO", image.path])
+    let image = folder.adding("new.dmg")
+    run("/usr/bin/hdiutil", ["create", "-srcfolder", folder.adding("image").path, "-format", "UDZO", image.path])
     build = .init(version: CursorApp.made.version, url: image, sha256: run("/usr/bin/shasum", ["-a", "256", image.path]).text.components(separatedBy: " ")[0])
   }
   try app("4.0.1", "Applications/Cursor.app")
@@ -117,15 +117,15 @@ if arguments[1] == "replace" {
   let socket = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
   var address = sockaddr_un()
   address.sun_family = sa_family_t(AF_UNIX)
-  files.changeCurrentDirectoryPath(folder.appending(path: "data/Cursor").path)
+  files.changeCurrentDirectoryPath(folder.adding("data/Cursor").path)
   withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: "main.sock".utf8) }
   let bound = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(socket, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
   expect("\(bound)", "0", "(a socket is in the way)")
   files.changeCurrentDirectoryPath("/")
 
   func cursor(_ build: CursorApp.Build) -> CursorApp {
-    CursorApp(app: installed, home: Home(folder: folder.appending(path: "home")), build: build,
-              data: [folder.appending(path: "data/Cursor"), folder.appending(path: "data/.cursor")],
+    CursorApp(app: installed, home: Home(folder: folder.adding("home")), build: build,
+              data: [folder.adding("data/Cursor"), folder.adding("data/.cursor")],
               discard: { try files.moveItem(at: $0, to: binned); return binned })
   }
   func attempt(_ build: CursorApp.Build, stuck: Bool = false) async -> String {
@@ -145,9 +145,9 @@ if arguments[1] == "replace" {
   expect(CursorApp.version(of: installed) ?? "", build.version, "with the right version")
   expect(CursorApp.version(of: binned) ?? "", "4.0.1", "the old one can still be got back")
   expect(get("data/Cursor/User/state") + get("data/.cursor/rules"), "chatsrules", "chats and settings stay")
-  let backup = (try? files.contentsOfDirectory(atPath: folder.appending(path: "home/Cursor backups").path)) ?? []
+  let backup = (try? files.contentsOfDirectory(atPath: folder.adding("home/Cursor backups").path)) ?? []
   expect(backup.count == 1 && backup[0].hasSuffix("from 4.0.1") ? get("home/Cursor backups/\(backup[0])/Cursor/User/state") + get("home/Cursor backups/\(backup[0])/.cursor/rules") : "\(backup)", "chatsrules", "and are copied")
-  expect("\(files.fileExists(atPath: folder.appending(path: "home/download").path))", "false", "nothing is left over")
+  expect("\(files.fileExists(atPath: folder.adding("home/download").path))", "false", "nothing is left over")
   if arguments.count > 2 { expect("\(run("/usr/bin/codesign", ["--verify", "--deep", "--strict", installed.path]).status)", "0", "its signature holds") }
   try files.removeItem(at: installed)
   let none = await attempt(build)
@@ -160,7 +160,7 @@ if arguments[1] == "replace" {
 if arguments[1] == "feed" {
   let feed = Feed(known: { _ in false }, admit: { _, name, address in
     print("let in", name, address)
-    try? await Task.sleep(for: .seconds(3))
+    try? await Task.sleep(seconds: 3)
     return true
   }, names: { _ in ["live": "Faster list", "old": "Jumping header", "sub1": "Find header uses"] }, usage: {
     PlanUsage.Report(["subscription_type": "max", "rate_limits": ["limits": [
@@ -187,13 +187,13 @@ if arguments[1] == "feed" {
     for step in ["Let me look at how the list is built.", "## What was slow\n\nThe list was **rebuilt on every change**, so `render()` ran 400 times a second. See [the docs](https://developer.android.com).\n\n1. Loading read each file twice\n2. Sorting ran before filtering\n   - with a *fresh* copy each time\n\n```swift\nlet shown = items.filter(\\.visible).sorted { $0.date > $1.date }\nreturn shown\n```\n\n| Step | Before | After |\n|---|---|---|\n| Load | 840 ms | 90 ms |\n| Sort | 120 ms | 8 ms |\n\n> Measured on this Mac.\n\nThat's all of it."] {
       for word in step.split(separator: " ", omittingEmptySubsequences: false) {
         feed.said("live", word + " ")
-        try await Task.sleep(for: .seconds(0.08))
+        try await Task.sleep(seconds: 0.08)
       }
       feed.paused("live")
-      try await Task.sleep(for: .seconds(2))
+      try await Task.sleep(seconds: 2)
     }
     feed.ended("live")
-    try await Task.sleep(for: .seconds(15))
+    try await Task.sleep(seconds: 15)
   }
 }
 
@@ -226,4 +226,4 @@ print("port", try await proxy.start(port: 0), try await feed.start(port: 0))
 // Ends when the test script closes its end.
 while readLine() != nil {}
 claude.endAll()
-try await Task.sleep(for: .seconds(1))
+try await Task.sleep(seconds: 1)

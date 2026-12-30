@@ -9,7 +9,7 @@ import Foundation
 import SQLite3
 
 struct CursorNames: Sendable {
-  static var standardFile: URL { CursorSettings.standardFile.deletingLastPathComponent().appending(path: "globalStorage/state.vscdb") }
+  static var standardFile: URL { CursorSettings.standardFile.deletingLastPathComponent().adding("globalStorage/state.vscdb") }
 
   let file: URL
 

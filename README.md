@@ -1,6 +1,6 @@
 <h1 align="center">cursed</h1>
 
-Puts Claude's models in Cursor on Apple Silicon Macs - paid for by the Claude
+Puts Claude's models in Cursor on your Mac - paid for by the Claude
 plan you already have, with an Android app for reading along from your phone
 
 IT IS NOT an API key wrapper, and there's no key to paste in... Cursed sits
@@ -91,9 +91,13 @@ Sharing is on by default - turn off **Share with your phone** if you don't want 
 
 ## What you need
 
-- An Apple Silicon Mac with macOS 15 or later.
+- An Apple Silicon Mac with macOS 13 or later, or an Intel Mac whose chip has
+  AVX2 (2013 or newer, mostly).
 - The [Claude app](https://claude.ai/download), and a Claude plan that includes
   Claude Code. Open its Code tab once so it downloads its engine.
+- Or, on macOS 12 or an Intel chip without AVX2, like the 2013 Mac Pro:
+  [Node.js](https://nodejs.org) 18 or later instead of the Claude app. See
+  **The old engine** below.
 - A **Cursor account, signed in inside Cursor**. The free one is enough, but Cursor
   won't work signed out.
 - For the phone app, Android 12 or later.
@@ -110,6 +114,24 @@ Sharing is on by default - turn off **Share with your phone** if you don't want 
   Cursed checks Anthropic's signature on it and runs it unmodified. The engine
   does its own signing in, and Cursed never reads your login.
 - **The phone -** gets a one-way feed from your Mac on port 47824.
+
+### The old engine
+
+Where the Claude app's engine can't run, Cursed gets Claude Code 2.1.112 from npm
+instead: the last version written in JavaScript, run with Node.js. It checks the
+download against npm's checksum, and the script each time it starts it, since
+there's no Anthropic signature to check. It signs in on its own, apart from any
+Claude app.
+
+It's from April 2026, so a few things differ:
+
+- **No plan usage -** it can't look up how much of your plan is left, so
+  `plan_usage` comes back empty.
+- **Thinking -** Fable thinks as it goes, as usual. Opus and Sonnet use the
+  older way of thinking, with a set budget.
+- **Long chats -** it doesn't sum a chat up by itself. Past 1M tokens, Cursor
+  does.
+- Anthropic could stop taking requests from a version this old at any time.
 
 Cursed also edits four of the answers Cursor's servers send to your Mac
 
@@ -169,7 +191,7 @@ touch your accounts or your plan. They do need the Claude app's engine.
 
 - Tab completion, cloud agents and Cursor's command line agent - none of them use
   Cursed's models.
-- Intel Macs, Windows and Linux.
+- Windows and Linux.
 - Waking a chat that has finished - a message from another agent waits there until
   you next write in it.
 
@@ -196,6 +218,8 @@ Sources/Proxy.swift            the proxy, and the answers it edits
 Sources/Certificate.swift      the certificate, made and trusted on your Mac
 Sources/Runs.swift             a chat with Claude, from first message to last
 Sources/Claude.swift           finds, checks and runs the Claude app's engine
+Sources/OldEngine.swift        Claude Code 2.1.112, for Macs that engine can't run on
+Sources/Compat.swift           stand-ins for what macOS 12 doesn't have
 Sources/CursorMessages.swift   reads and writes Cursor's messages
 Sources/CursorApp.swift        downloads and swaps in the right Cursor
 Sources/CursorSettings.swift   edits settings.json, and puts it back

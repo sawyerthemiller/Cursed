@@ -33,9 +33,9 @@ func run(_ path: String, _ arguments: [String], environment: [String: String]? =
 struct Home {
   let folder: URL
 
-  static let standard = Home(folder: URL.applicationSupportDirectory.appending(path: "Cursed"))
+  static let standard = Home(folder: URL.supportFolder.adding("Cursed"))
 
-  func file(_ name: String) -> URL { folder.appending(path: name) }
+  func file(_ name: String) -> URL { folder.adding(name) }
 
   func make(_ name: String = "") throws {
     let url = name.isEmpty ? folder : file(name)
@@ -102,10 +102,10 @@ final class Certificate: @unchecked Sendable {
     guard host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }) else {
       throw NetError(reason: "odd host name")
     }
-    let work = FileManager.default.temporaryDirectory.appending(path: "cursed-\(UUID().uuidString)")
+    let work = FileManager.default.temporaryDirectory.adding("cursed-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     defer { try? FileManager.default.removeItem(at: work) }
-    func path(_ name: String) -> String { work.appending(path: name).path }
+    func path(_ name: String) -> String { work.adding(name).path }
     try """
       [req]
       distinguished_name = name
@@ -129,7 +129,8 @@ final class Certificate: @unchecked Sendable {
     try openssl("pkcs12", "-export", "-inkey", leafKey, "-in", path("leaf.crt"), "-certfile", ca,
                 "-passout", "pass:\(word)", "-out", path("leaf.p12"))
     var items: CFArray?
-    let options: [String: Any] = [kSecImportExportPassphrase as String: word, kSecImportToMemoryOnly as String: true]
+    var options: [String: Any] = [kSecImportExportPassphrase as String: word]
+    if #available(macOS 15, *) { options[kSecImportToMemoryOnly as String] = true }
     let status = SecPKCS12Import(try Data(contentsOf: URL(fileURLWithPath: path("leaf.p12"))) as CFData, options as CFDictionary, &items)
     guard status == errSecSuccess, let first = (items as? [[String: Any]])?.first,
           let identity = first[kSecImportItemIdentity as String] else {
