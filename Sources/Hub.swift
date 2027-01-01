@@ -74,6 +74,8 @@ final class Hub: ObservableObject {
   @Published private(set) var clearer = 0.0
   /// Whether Cursor is told you're one of its developers, for its Developer menus.
   @Published private(set) var developer = false
+  /// Whether Cursor's usage data and crash reports are kept in.
+  @Published private(set) var telemetryBlocked = false
   /// One of Cursed's themes, for both of Cursor's windows.
   @Published private(set) var theme = CursedTheme.cursor
   /// Suggestions and clearer glass both need a Cursor opened by Cursed.
@@ -120,6 +122,7 @@ final class Hub: ObservableObject {
     suggesting = !OldEngine.needed && (defaults.object(forKey: "suggest replies") as? Bool ?? true)
     clearer = min(max(defaults.double(forKey: "clearer glass"), 0), 1)
     developer = defaults.bool(forKey: Proxy.developerKey)
+    telemetryBlocked = defaults.bool(forKey: Proxy.telemetryKey)
     theme = CursedTheme(rawValue: defaults.string(forKey: "theme") ?? "") ?? .cursor
     hook.theme(theme)
     hook.glass(clearer)
@@ -512,6 +515,14 @@ final class Hub: ObservableObject {
   func setDeveloper(_ on: Bool) {
     developer = on
     defaults.set(on, forKey: Proxy.developerKey)
+  }
+
+  func setTelemetryBlocked(_ on: Bool) {
+    do {
+      try settings.setTelemetryOff(on)
+      telemetryBlocked = on
+      defaults.set(on, forKey: Proxy.telemetryKey)
+    } catch { problem = "Cursor's telemetry setting couldn't be changed (\(error.localizedDescription))." }
   }
 
   /// The engine only makes suggestions while Cursor can show them.

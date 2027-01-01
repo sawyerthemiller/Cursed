@@ -215,6 +215,16 @@ for hello in (b"", b"\x16\x03\x01\x00\x05hello"):
 time.sleep(1)
 held = subprocess.run(["lsof", "-nP", "-a", "-p", str(app.pid), "-iTCP"], capture_output=True, text=True).stdout.count("CLOSE_WAIT")
 check(held == 0, "nor does Cursor leaving before the handshake", held)
+n = len(passed); k = Http()
+k.post("/aiserver.v1.AnalyticsService/TrackEvents", b"x", Content_Type="application/proto"); k.post("/tev1/v1/rgstr", b"{}", Content_Type="application/json")
+check(len(passed) == n + 2, "telemetry reaches Cursor while it's allowed", len(passed) - n)
+open(home + "/block telemetry", "w").close(); n = len(passed)
+got = [k.post(p, b"x", Content_Type=t) for p, t in [("/aiserver.v1.AnalyticsService/TrackEvents", "application/proto"), ("/aiserver.v1.AnalyticsService/Batch", "application/connect+proto"), ("/tev1/v1/rgstr", "application/json")]]
+check(len(passed) == n and k.status == 200 and got[0] == b"" and got[1] == b"\x02\x00\x00\x00\x02{}", "blocked, it's answered here and goes nowhere", (len(passed) - n, got))
+check(parse(k.post("/aiserver.v1.AiService/AvailableModels"))[1][0] == b"gpt" and Http("metrics.cursor.sh").post("/api/1/envelope/", b"x") == b'{"success":true}' and len(passed) == n + 1, "while everything else still goes through", len(passed) - n)
+t = socket.create_connection(("127.0.0.1", port)); t.sendall(b"CONNECT o1.ingest.sentry.io:443 HTTP/1.1\r\n\r\n")
+check(b" 403 " in t.recv(100), "and crash reports can't reach Sentry"); t.close()
+import os; os.remove(home + "/block telemetry")
 s = socket.create_connection(("127.0.0.1", port)); s.sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
 check(b" 400 " in s.recv(100), "a web page can't use it")
 

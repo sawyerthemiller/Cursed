@@ -46,6 +46,12 @@ if arguments[1] == "settings" {
     try settings.setUpdatesBlocked(false)
     expect(read(), before, what)
   }
+  let telemetry = "{\n    \"telemetry.telemetryLevel\": \"error\",\n    \"x\": 1\n}\n"
+  try telemetry.write(to: file, atomically: true, encoding: .utf8)
+  try settings.setTelemetryOff(true)
+  expect("\(settings.telemetryOff) \(read().contains("\"telemetry.telemetryLevel\": \"off\""))", "true true", "telemetry is turned off")
+  try settings.setTelemetryOff(false)
+  expect(read(), telemetry, "and the user's own level comes back")
   try "{ \"a\": ".write(to: file, atomically: true, encoding: .utf8)
   // Themes: what was there comes back, the light slot too after a 1.5 Deep Sea
   // that didn't look at it.
@@ -251,7 +257,8 @@ let feed = Feed(known: { _ in false }, admit: { _, name, _ in name.hasPrefix("Go
 })
 let claude = Claude(engine: engine, mail: Mail(seen: { feed.roster() }, saved: { CursorNames(file: home.file("state.vscdb")).recent() }))
 let proxy = Proxy(certificate: certificate, runs: Runs(claude: claude, feed: feed, saved: { CursorNames(file: home.file("state.vscdb")).settings(of: $0, model: $1) }, models: { models }), models: { models },
-                  upstream: { _ in try await Conn.open(host: "127.0.0.1", port: cursorPort) })
+                  upstream: { _ in try await Conn.open(host: "127.0.0.1", port: cursorPort) },
+                  blocking: { FileManager.default.fileExists(atPath: home.file("block telemetry").path) })
 print("port", try await proxy.start(port: 0), try await feed.start(port: 0))
 // Ends when the test script closes its end.
 while readLine() != nil {}

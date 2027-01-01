@@ -112,6 +112,10 @@ it, or just type something else.
   you're one of its developers, which unlocks its developer commands, like
   overriding its feature switches for a day. Cursor then marks its metrics and
   crash reports as coming from a developer, and its servers can tell.
+- **Block Cursor telemetry -** off unless you turn it on. Sets Cursor's own
+  telemetry setting to off and, while Claude is in use in Cursor, answers its
+  usage stats, logs and crash reports itself, so they reach neither Cursor nor
+  Sentry. Cursor Tab and everything else still go through.
 
 Cursor closes when its debugging pipe does, so a small helper (Cursed's own
 program, run as `Cursed --hold-cursor`) opens Cursor and holds the pipe for as

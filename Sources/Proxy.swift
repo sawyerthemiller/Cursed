@@ -15,13 +15,16 @@ final class Proxy: @unchecked Sendable {
   private let runs: Runs
   private let models: @Sendable () -> [ClaudeModel]
   private let upstream: Upstream
+  private let blocking: @Sendable () -> Bool
   private let lock = NSLock()
   private var front: NWListener?
   private var inner: [String: Task<UInt16, Error>] = [:]
   private var listeners: [NWListener] = []
 
   init(certificate: Certificate, runs: Runs, models: @escaping @Sendable () -> [ClaudeModel],
-       upstream: @escaping Upstream = { try await Conn.open(host: $0, port: 443, tls: NWProtocolTLS.Options()) }) {
+       upstream: @escaping Upstream = { try await Conn.open(host: $0, port: 443, tls: NWProtocolTLS.Options()) },
+       blocking: @escaping @Sendable () -> Bool = { UserDefaults.standard.bool(forKey: Proxy.telemetryKey) }) {
+    self.blocking = blocking
     self.certificate = certificate
     self.runs = runs
     self.models = models
@@ -48,6 +51,23 @@ final class Proxy: @unchecked Sendable {
 
   /// Whether Cursor is told it's being used by one of its developers.
   static let developerKey = "cursor developer"
+  /// Whether Cursor's usage data and crash reports are answered here instead of sent.
+  static let telemetryKey = "block cursor telemetry"
+
+  /// Cursor's usage data, logs and crash reports. Cursor Tab shares api3's
+  /// host, so only the stats path there is telemetry.
+  static func isTelemetry(_ host: String, _ path: String) -> Bool {
+    host == "metrics.cursor.sh" || path.hasPrefix("/tev1/") || [
+      "/aiserver.v1.AnalyticsService/TrackEvents", "/aiserver.v1.AnalyticsService/Batch",
+      "/aiserver.v1.AnalyticsService/SubmitLogs", "/aiserver.v1.AnalyticsService/IngestConversation",
+    ].contains(path)
+  }
+
+  /// Sentry, which Cursor's crash reports can also go straight to.
+  static func isCrashReports(_ host: String) -> Bool {
+    let host = host.lowercased()
+    return host == "sentry.io" || host.hasSuffix(".sentry.io")
+  }
 
   static func isCursor(_ host: String) -> Bool {
     let host = host.lowercased()
@@ -60,6 +80,10 @@ final class Proxy: @unchecked Sendable {
     guard let head = try await client.head() else { return }
     if head.method == "CONNECT" {
       let (host, port) = Self.split(head.target, 443)
+      if blocking(), Self.isCrashReports(host) {
+        try await client.write(HTTPHead(status: 403, "Forbidden", headers: [("Content-Length", "0")]).data)
+        return
+      }
       do {
         let target = Self.isCursor(host) && port == 443
           ? try await Conn.open(host: "127.0.0.1", port: try await opened(host.lowercased()))
@@ -128,6 +152,11 @@ final class Proxy: @unchecked Sendable {
     }
     while let head = try await client.head() {
       var keep: Bool
+      if blocking(), Self.isTelemetry(host, head.path) {
+        keep = try await swallowed(client, head)
+        if head.closes || !keep { return }
+        continue
+      }
       switch head.path {
       case "/agent/v1/run" where head["Upgrade"]?.lowercased() == "websocket":
         // Told this, Cursor sends its chats over the HTTP routes below instead.
@@ -162,6 +191,23 @@ final class Proxy: @unchecked Sendable {
 
   private func plain(_ data: Data, _ head: HTTPHead) throws -> Data {
     head["Content-Encoding"]?.lowercased() == "gzip" ? try gunzip(data) : data
+  }
+
+  /// Telemetry, read and answered with nothing, in whatever form it was asked in.
+  private func swallowed(_ client: Conn, _ head: HTTPHead) async throws -> Bool {
+    _ = try await body(client, head)
+    let type = head["Content-Type"]?.lowercased() ?? ""
+    let (kind, data): (String, Data)
+    if type.hasPrefix("application/connect+") {
+      // A stream: just its closing message.
+      (kind, data) = (type, Envelope.end)
+    } else if type.hasPrefix("application/proto") {
+      (kind, data) = ("application/proto", Data())
+    } else {
+      (kind, data) = ("application/json", Data(#"{"success":true}"#.utf8))
+    }
+    try await client.write(HTTPHead(status: 200, headers: [("Content-Type", kind), ("Content-Length", String(data.count))]).data + data)
+    return true
   }
 
   /// One piece of what Cursor is sending up for a chat.

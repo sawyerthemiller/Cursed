@@ -67,29 +67,42 @@ struct CursorSettings {
 
   // Updates
 
-  private static let updates = "update.mode"
-  private var savedUpdates: URL { home.file("cursor-updates-before") }
-
-  private func updateMode() throws -> String? {
-    let text = try read()
-    return try JSONC.entries(text).last { $0.key == Self.updates }.map { String(text[$0.value]) }
-  }
-
-  var updatesBlocked: Bool { (try? updateMode()) == "\"none\"" }
+  var updatesBlocked: Bool { pinned("update.mode", "\"none\"") }
 
   func setUpdatesBlocked(_ blocked: Bool) throws {
-    guard blocked != updatesBlocked else { return }
+    try pin("update.mode", "\"none\"", blocked, saved: home.file("cursor-updates-before"))
+  }
+
+  // Telemetry
+
+  var telemetryOff: Bool { pinned("telemetry.telemetryLevel", "\"off\"") }
+
+  func setTelemetryOff(_ off: Bool) throws {
+    try pin("telemetry.telemetryLevel", "\"off\"", off, saved: home.file("cursor-telemetry-before"))
+  }
+
+  // One setting held at a value, with what was there before kept to put back.
+
+  private func current(_ key: String) throws -> String? {
+    let text = try read()
+    return try JSONC.entries(text).last { $0.key == key }.map { String(text[$0.value]) }
+  }
+
+  private func pinned(_ key: String, _ value: String) -> Bool { (try? current(key)) == value }
+
+  private func pin(_ key: String, _ value: String, _ on: Bool, saved: URL) throws {
+    guard on != pinned(key, value) else { return }
     let files = FileManager.default
-    var value: String? = "\"none\""
-    if blocked {
+    var value: String? = value
+    if on {
       try home.make()
-      try? files.removeItem(at: savedUpdates)
-      try updateMode()?.write(to: savedUpdates, atomically: true, encoding: .utf8)
+      try? files.removeItem(at: saved)
+      try current(key)?.write(to: saved, atomically: true, encoding: .utf8)
     } else {
-      value = try? String(contentsOf: savedUpdates, encoding: .utf8)
+      value = try? String(contentsOf: saved, encoding: .utf8)
     }
-    try write(try JSONC.replacing([Self.updates], in: try read(), with: value.map { [(Self.updates, $0)] } ?? []))
-    if !blocked { try? files.removeItem(at: savedUpdates) }
+    try write(try JSONC.replacing([key], in: try read(), with: value.map { [(key, $0)] } ?? []))
+    if !on { try? files.removeItem(at: saved) }
   }
 }
 

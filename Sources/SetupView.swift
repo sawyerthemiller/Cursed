@@ -46,6 +46,9 @@ struct SetupView: View {
           SwitchRow(title: "Cursor developer mode",
                     description: "Tells Cursor you're one of its developers, which opens its Developer: Manage Feature Flag Overrides menu. Cursor's own reports then mark your account as a developer. Takes effect once Cursor next checks in, or after reopening it.",
                     checked: Binding { hub.developer } set: { hub.setDeveloper($0) }, enabled: hub.active)
+          SwitchRow(title: "Block Cursor telemetry",
+                    description: "Turns off Cursor's usage data and crash reports. While Claude is in use in Cursor, Cursed also answers them itself, so none reach Cursor or Sentry.",
+                    checked: Binding { hub.telemetryBlocked } set: { hub.setTelemetryBlocked($0) }, enabled: hub.cursorFound)
           SectionDivider()
           phone
           SectionDivider()
