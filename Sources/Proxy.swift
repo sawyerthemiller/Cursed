@@ -46,6 +46,9 @@ final class Proxy: @unchecked Sendable {
     }
   }
 
+  /// Whether Cursor is told it's being used by one of its developers.
+  static let developerKey = "cursor developer"
+
   static func isCursor(_ host: String) -> Bool {
     let host = host.lowercased()
     return host == "cursor.sh" || host.hasSuffix(".cursor.sh")
@@ -136,7 +139,9 @@ final class Proxy: @unchecked Sendable {
         keep = try await patched(client, head, line) { [models] in $0 + CursorMessages.availableModels(models()) }
       case "/aiserver.v1.AiService/GetServerConfig", "/aiserver.v1.ServerConfigService/GetServerConfig":
         // Field 7, set last, wins: HTTP/2 off, which keeps chats on these routes.
-        keep = try await patched(client, head, line) { $0 + ProtoWriter { $0.int(7, 1) }.data }
+        // Field 2 says Cursor's own developers are using it, when that's asked for.
+        let developer = UserDefaults.standard.bool(forKey: Self.developerKey)
+        keep = try await patched(client, head, line) { $0 + ProtoWriter { $0.int(7, 1); if developer { $0.int(2, 1) } }.data }
       case "/aiserver.v1.AnalyticsService/BootstrapStatsig":
         keep = try await patched(client, head, line, CursorMessages.withLocalLoop)
       case "/auth/stripe_profile", "/auth/full_stripe_profile":

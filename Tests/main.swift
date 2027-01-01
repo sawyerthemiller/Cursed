@@ -47,11 +47,41 @@ if arguments[1] == "settings" {
     expect(read(), before, what)
   }
   try "{ \"a\": ".write(to: file, atomically: true, encoding: .utf8)
+  // Themes: what was there comes back, the light slot too after a 1.5 Deep Sea
+  // that didn't look at it.
+  let mine = "{\n    \"workbench.colorTheme\": \"Bar\",\n    \"workbench.preferredLightColorTheme\": \"Foo\",\n    \"x\": 1\n}\n"
+  try mine.write(to: file, atomically: true, encoding: .utf8)
+  try settings.setTheme("Abyss")
+  try settings.setTheme("Quiet Light")
+  expect("\(read().contains("\"workbench.preferredLightColorTheme\": \"Quiet Light\"")) \(read().contains("\"window.autoDetectColorScheme\": false"))", "true true", "a theme sets both slots and stops following macOS")
+  try settings.setTheme(nil)
+  expect(read(), mine, "the theme before comes back")
+  try mine.replacingOccurrences(of: "\"Bar\"", with: "\"Abyss\"").write(to: file, atomically: true, encoding: .utf8)
+  try "{\"workbench.colorTheme\":\"\\\"Bar\\\"\"}".write(to: folder.adding("cursor-theme-before"), atomically: true, encoding: .utf8)
+  try settings.setTheme("Red")
+  try settings.setTheme(nil)
+  expect(read(), mine, "the light slot comes back after 1.5's Deep Sea")
+  try "{ \"a\": ".write(to: file, atomically: true, encoding: .utf8)
   do { try settings.apply(ours); print("FAIL broken file was written to") } catch { expect(read(), "{ \"a\": ", "a broken file is left alone") }
   exit(0)
 }
 
 // Puts one real question to Claude, which uses a little of the plan.
+if arguments[1] == "statsig" {
+  // Cursor's bootstrap with a gate Cursed turns off already on, hashed as Cursor asks.
+  let name = String("glass_grok_build_unboxing".utf16.reduce(UInt32(0)) { $0 &* 31 &+ UInt32($1) })
+  let before = "{\"hash_used\":\"djb2\",\"feature_gates\":{\"\(name)\":{\"name\":\"\(name)\",\"value\":true}},\"dynamic_configs\":{}}"
+  let after = try ProtoMessage(try CursorMessages.withLocalLoop(ProtoWriter { $0.string(1, before) }.data)).string(1)
+  let config = try JSONSerialization.jsonObject(with: Data(after.utf8)) as? [String: Any] ?? [:]
+  let gates = config["feature_gates"] as? [String: [String: Any]] ?? [:]
+  let configs = config["dynamic_configs"] as? [String: [String: Any]] ?? [:]
+  expect("\(gates[name]?["value"] ?? "none")", "0", "the Grok Build card's gate is off")
+  let menu = String("glass_account_menu_grok_bot".utf16.reduce(UInt32(0)) { $0 &* 31 &+ UInt32($1) })
+  expect("\((configs[menu]?["value"] as? [String: Any])?["enabled"] ?? "none")", "0", "the Grok Bot menu item is off")
+  expect("\(configs.count) configs, \(gates.count) gates", "4 configs, 4 gates", "every hidden switch is there")
+  exit(0)
+}
+
 if arguments[1] == "ask" {
   let claude = Claude(engine: Engine(home: Home(folder: URL(fileURLWithPath: arguments[2]))))
   var chat = ChatRequest()

@@ -477,19 +477,42 @@ enum CursorMessages {
       throw ProtoError(reason: "not an object")
     }
     var gates = config["feature_gates"] as? [String: Any] ?? [:]
-    for name in ["nal_agent_retries", "agent_host_local_loop"] {
+    let gateValues = [("nal_agent_retries", true), ("agent_host_local_loop", true)] + hiddenGates.map { ($0, false) }
+    for (name, value) in gateValues {
       let key = hashed(name, config["hash_used"] as? String)
       gates[key] = [
-        "name": key, "value": true, "rule_id": "cursed", "ruleID": "cursed", "group_name": "cursed", "groupName": "cursed",
+        "name": key, "value": value, "rule_id": "cursed", "ruleID": "cursed", "group_name": "cursed", "groupName": "cursed",
         "secondary_exposures": [], "secondaryExposures": [], "undelegated_secondary_exposures": [], "undelegatedSecondaryExposures": [],
         "is_device_based": false, "isDeviceBased": false, "id_type": "userID", "idType": "userID",
       ] as [String: Any]
     }
     config["feature_gates"] = gates
+    var configs = config["dynamic_configs"] as? [String: Any] ?? [:]
+    for (name, value) in hiddenConfigs {
+      let key = hashed(name, config["hash_used"] as? String)
+      configs[key] = [
+        "name": key, "value": value, "rule_id": "cursed", "ruleID": "cursed", "group": "cursed", "group_name": "cursed", "groupName": "cursed",
+        "secondary_exposures": [], "secondaryExposures": [], "undelegated_secondary_exposures": [], "undelegatedSecondaryExposures": [],
+        "is_device_based": false, "isDeviceBased": false, "id_type": "userID", "idType": "userID",
+        "is_user_in_experiment": false, "is_experiment_active": false,
+      ] as [String: Any]
+    }
+    config["dynamic_configs"] = configs
     let text = String(decoding: try JSONSerialization.data(withJSONObject: config, options: .withoutEscapingSlashes), as: UTF8.self)
     // The last field 1 wins, so this replaces the one before it.
     return payload + ProtoWriter { $0.string(1, text) }.data
   }
+
+  /// Grok Build and Grok Bot extras Cursor's server can turn on, kept off:
+  /// the "Cursor is now Grok Build" card and Grok Bot mentions in projects.
+  static let hiddenGates = ["glass_grok_build_unboxing", "project_grok_bot_mentions"]
+  /// And the Grok Bot item in the account menu, its banners and its callout.
+  static let hiddenConfigs: [(String, [String: Any])] = [
+    ("glass_account_menu_grok_bot", ["enabled": false]),
+    ("grok_bot_contextual_banner", ["enabled": false, "cooldown_days": 1, "max_shows": 0]),
+    ("grok_bot_contextual_banner_v2", ["enabled": false]),
+    ("customize_grok_bot_callout", ["enabled": false]),
+  ]
 
   private static func hashed(_ name: String, _ kind: String?) -> String {
     switch kind {

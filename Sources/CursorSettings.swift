@@ -93,6 +93,42 @@ struct CursorSettings {
   }
 }
 
+extension CursorSettings {
+  // The IDE stops following macOS, so a dark theme isn't swapped for a light one.
+  private static let themeKeys = ["workbench.colorTheme", "workbench.preferredDarkColorTheme", "workbench.preferredLightColorTheme", "window.autoDetectColorScheme"]
+  private var savedTheme: URL { home.file("cursor-theme-before") }
+
+  /// Sets the IDE's theme, both of its slots included, and stops it following macOS, keeping
+  /// what was there before; nil puts that back.
+  func setTheme(_ theme: String?) throws {
+    let text = try read()
+    let files = FileManager.default
+    if let theme {
+      // What was there before Cursed's first theme, under "keys" the ones it
+      // looked at: a key added since is looked at the first time it's set.
+      var before = (try? Data(contentsOf: savedTheme)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+      // Cursed 1.5's Deep Sea looked at all but the light slot.
+      let first = files.fileExists(atPath: savedTheme.path) ? Self.themeKeys.filter { $0 != "workbench.preferredLightColorTheme" } : []
+      var looked = before["keys"] as? [String] ?? first
+      let entries = try JSONC.entries(text)
+      for key in Self.themeKeys where !looked.contains(key) {
+        if let entry = entries.last(where: { $0.key == key }) { before[key] = String(text[entry.value]) }
+        looked.append(key)
+      }
+      before["keys"] = looked
+      try home.make()
+      try JSONSerialization.data(withJSONObject: before).write(to: savedTheme)
+      let quoted = String(decoding: try JSONEncoder().encode(theme), as: UTF8.self)
+      try write(try JSONC.replacing(Self.themeKeys, in: text, with: [(Self.themeKeys[0], quoted), (Self.themeKeys[1], quoted), (Self.themeKeys[2], quoted), (Self.themeKeys[3], "false")]))
+    } else {
+      guard let data = try? Data(contentsOf: savedTheme),
+            let before = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+      try write(try JSONC.replacing(Self.themeKeys, in: text, with: Self.themeKeys.compactMap { key in (before[key] as? String).map { (key, $0) } }))
+      try? files.removeItem(at: savedTheme)
+    }
+  }
+}
+
 /// JSON with comments, edited in place.
 enum JSONC {
   struct Entry {

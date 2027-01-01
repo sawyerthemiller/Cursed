@@ -32,6 +32,99 @@ public struct SwitchRow: View {
     }
 }
 
+/// A row with a title, a line about it, and a slider from one end to the other.
+public struct SliderRow: View {
+    @Environment(\.leopard) private var scheme
+    let title: String
+    let description: String?
+    let ends: (String, String)
+    @Binding var value: Double
+    let enabled: Bool
+
+    public init(title: String, description: String? = nil, ends: (String, String), value: Binding<Double>, enabled: Bool = true) {
+        self.title = title
+        self.description = description
+        self.ends = ends
+        _value = value
+        self.enabled = enabled
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).leopardType(.titleMedium).foregroundStyle(enabled ? scheme.onSurface : scheme.onSurface.opacity(0.38))
+            if let description {
+                Text(description).leopardType(.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
+            }
+            Slider(value: $value, in: 0...1).tint(scheme.primary).disabled(!enabled).padding(.top, 4)
+            HStack {
+                Text(ends.0)
+                Spacer()
+                Text(ends.1)
+            }
+            .leopardType(.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
+        }
+        .padding(.vertical, 8)
+    }
+}
+
+/// A row with a title, a line about it, and a dropdown on the right: a tonal
+/// pill showing the choice, opening a menu of them in named groups.
+public struct DropdownRow<Choice: Hashable>: View {
+    @Environment(\.leopard) private var scheme
+    let title: String
+    let description: String?
+    let groups: [(String, [(Choice, String)])]
+    @Binding var chosen: Choice
+    let enabled: Bool
+
+    public init(title: String, description: String? = nil, groups: [(String, [(Choice, String)])], chosen: Binding<Choice>, enabled: Bool = true) {
+        self.title = title
+        self.description = description
+        self.groups = groups
+        _chosen = chosen
+        self.enabled = enabled
+    }
+
+    private var label: String { groups.flatMap(\.1).first { $0.0 == chosen }?.1 ?? "" }
+
+    public var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).leopardType(.titleMedium).foregroundStyle(enabled ? scheme.onSurface : scheme.onSurface.opacity(0.38))
+                if let description {
+                    Text(description).leopardType(.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Menu {
+                ForEach(groups, id: \.0) { name, choices in
+                    let picker = Picker(name, selection: $chosen) {
+                        ForEach(choices, id: \.0) { choice, label in Text(label).tag(choice) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                    if name.isEmpty { picker } else { Section(name) { picker } }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(label)
+                    Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .leopardType(.labelLarge)
+            .foregroundStyle(enabled ? scheme.onSecondaryContainer : scheme.onSurface.opacity(0.38))
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(Capsule().fill(enabled ? scheme.secondaryContainer : scheme.onSurface.opacity(0.12)))
+            .disabled(!enabled)
+        }
+        .padding(.vertical, 8)
+    }
+}
+
 /// The phone app's inline row button (its Call button): a 36 point pill with an 18 point icon and
 /// the word in sentence case, filled for the row's main action and tonal for another.
 public struct RowButton: View {

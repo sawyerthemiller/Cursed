@@ -27,6 +27,84 @@ enum HookLog {
   }
 }
 
+/// Cursed's own themes: a theme that comes with Cursor for the IDE window, and
+/// colours to match for the Agents window. There Cursor works out all its
+/// colours from a few core ones, so setting those recolours the lot.
+enum CursedTheme: String, CaseIterable, Sendable {
+  case cursor, deepSea, midnightHarbor, lagoon, campfire, volcano, neonArcade, sandbar, lavenderFields
+
+  var title: String {
+    switch self {
+    case .cursor: return "Cursor's own"
+    case .deepSea: return "Deep Sea"
+    case .midnightHarbor: return "Midnight Harbor"
+    case .lagoon: return "Lagoon"
+    case .campfire: return "Campfire"
+    case .volcano: return "Volcano"
+    case .neonArcade: return "Neon Arcade"
+    case .sandbar: return "Sandbar"
+    case .lavenderFields: return "Lavender Fields"
+    }
+  }
+
+  /// The IDE's theme, one that comes with Cursor.
+  var ide: String? {
+    switch self {
+    case .cursor: return nil
+    case .deepSea: return "Abyss"
+    case .midnightHarbor: return "Tomorrow Night Blue"
+    case .lagoon: return "Solarized Dark"
+    case .campfire: return "Kimbie Dark"
+    case .volcano: return "Red"
+    case .neonArcade: return "Monokai"
+    case .sandbar: return "Solarized Light"
+    case .lavenderFields: return "Quiet Light"
+    }
+  }
+
+  var light: Bool { self == .sandbar || self == .lavenderFields }
+
+  /// Cursor's core colours, by their CSS names.
+  var agents: [String: String] {
+    switch self {
+    case .cursor: return [:]
+    // The water, darkest at the surface the chat sits on; glowing cyan for
+    // what you can press, and an anglerfish's lure for Cursor's own mark.
+    case .deepSea: return Self.palette(chrome: "#020f1f", sidebar: "#061428", elevated: "#0c2140", text: "#d6e6ff",
+                                       accent: "#3fd0e0", fill: "#1f8fb0", focus: "#4fc8e8", brand: "#ffb454", onAccent: "#00101f")
+    // Harbour lights on navy water.
+    case .midnightHarbor: return Self.palette(chrome: "#001b3d", sidebar: "#002451", elevated: "#0a3266", text: "#eaf3ff",
+                                              accent: "#bbdaff", fill: "#3d7fd9", focus: "#bbdaff", brand: "#ffc58f", onAccent: "#001b3d")
+    // Warm shallows: teal water and gold sand.
+    case .lagoon: return Self.palette(chrome: "#00212b", sidebar: "#002b36", elevated: "#073642", text: "#eee8d5",
+                                      accent: "#2aa198", fill: "#268b84", focus: "#2aa198", brand: "#b58900", onAccent: "#00212b")
+    // Firelight on dark wood.
+    case .campfire: return Self.palette(chrome: "#1a140b", sidebar: "#221a0f", elevated: "#362712", text: "#f0d9b8",
+                                        accent: "#e3a35c", fill: "#a5703a", focus: "#e8b070", brand: "#ff8a3d", onAccent: "#1a1208")
+    // Cooling rock and glowing lava.
+    case .volcano: return Self.palette(chrome: "#2a0000", sidebar: "#330000", elevated: "#4a0a0a", text: "#fff0e8",
+                                       accent: "#ff7a5c", fill: "#cc3333", focus: "#ff9966", brand: "#ffb347", onAccent: "#1f0000")
+    // Monokai's lime, cyan and hot pink on a dark cabinet.
+    case .neonArcade: return Self.palette(chrome: "#1e1f1c", sidebar: "#272822", elevated: "#34352d", text: "#f8f8f2",
+                                          accent: "#a6e22e", fill: "#7fae1f", focus: "#66d9ef", brand: "#f92672", onAccent: "#1e1f1c")
+    // Sun-bleached sand and shallow water.
+    case .sandbar: return Self.palette(chrome: "#fdf6e3", sidebar: "#eee8d5", elevated: "#fffbf0", text: "#3b4a50",
+                                       accent: "#2aa198", fill: "#2aa198", focus: "#b58900", brand: "#cb4b16", onAccent: "#fdf6e3")
+    // Soft lilac and deep purple.
+    case .lavenderFields: return Self.palette(chrome: "#f7f5fb", sidebar: "#efebf6", elevated: "#ffffff", text: "#2e2640",
+                                              accent: "#705697", fill: "#705697", focus: "#9769dc", brand: "#c06aa8", onAccent: "#ffffff")
+    }
+  }
+
+  private static func palette(chrome: String, sidebar: String, elevated: String, text: String,
+                              accent: String, fill: String, focus: String, brand: String, onAccent: String) -> [String: String] {
+    ["chrome": chrome, "sidebar": sidebar, "pane": sidebar, "elevated": elevated, "base": text,
+     "accent": accent, "accent-fill": fill, "accent-foreground-bright": accent,
+     "accent-fill-hover": accent, "accent-fill-pressed": fill, "accent-foreground-hover": accent,
+     "on-primary": onAccent, "focus": focus, "brand": brand]
+  }
+}
+
 final class CursorHook: @unchecked Sendable {
   /// Called with true once connected, and false when Cursor has closed.
   var onChange: (@Sendable (Bool) -> Void)?
@@ -41,6 +119,11 @@ final class CursorHook: @unchecked Sendable {
   private var windows: [String: String] = [:]
   /// The latest suggestion for each chat.
   private var tips: [String: String] = [:]
+  /// How much clearer the Agents window's glass is, from 0 (as Cursor has it) to 1.
+  private var clearer = 0.0
+  /// The Agents window's core colours while one of Cursed's themes is on.
+  private var colors: [String: String] = [:]
+  private var look = "dark"
 
   var connected: Bool { queue.sync { socket >= 0 } }
 
@@ -89,6 +172,30 @@ final class CursorHook: @unchecked Sendable {
       try? await Task.sleep(seconds: 0.5)
     }
     return false
+  }
+
+  func theme(_ theme: CursedTheme) {
+    queue.async { [self] in
+      colors = theme.agents
+      look = theme.light ? "light" : "dark"
+      for session in windows.values where !session.isEmpty { applyTheme(in: session) }
+    }
+  }
+
+  private func applyTheme(in session: String) {
+    guard let data = try? JSONSerialization.data(withJSONObject: colors, options: .sortedKeys), let list = String(data: data, encoding: .utf8) else { return }
+    send("Runtime.evaluate", ["expression": "window.__cursed && window.__cursed.theme && window.__cursed.theme(\(list), '\(look)')"], session: session)
+  }
+
+  func glass(_ amount: Double) {
+    queue.async { [self] in
+      clearer = amount
+      for session in windows.values where !session.isEmpty { applyGlass(in: session) }
+    }
+  }
+
+  private func applyGlass(in session: String) {
+    send("Runtime.evaluate", ["expression": "window.__cursed && window.__cursed.glass && window.__cursed.glass(\(clearer))"], session: session)
   }
 
   func suggest(_ chat: String, _ text: String) {
@@ -192,6 +299,8 @@ final class CursorHook: @unchecked Sendable {
   private func prepare(_ session: String) {
     send("Runtime.evaluate", ["expression": Self.script], session: session)
     for (chat, text) in tips { show(chat, text, in: session) }
+    applyGlass(in: session)
+    applyTheme(in: session)
   }
 
   private func show(_ chat: String, _ text: String, in session: String) {
@@ -216,9 +325,11 @@ final class CursorHook: @unchecked Sendable {
   /// placeholder of its own to swap, and the Agents window's ProseMirror one,
   /// which draws "Send follow-up" on its empty line, so the grey text floats
   /// over that line instead. Neither editor's own contents are touched.
+  /// It can also thin the Agents window's glass: Cursor mixes its surfaces
+  /// with transparency at fixed amounts, and this mixes them thinner.
   static let script = #"""
   (() => {
-    const version = 3;
+    const version = 6;
     const old = window.__cursed;
     if (old && old.version >= version) return;
     if (old && old.stop) old.stop();
@@ -229,7 +340,43 @@ final class CursorHook: @unchecked Sendable {
       '[data-cursed-anchor]{position:relative}' +
       '.cursed-suggestion-float{position:absolute;right:0;pointer-events:none;user-select:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
       '.cursed-suggestion-key{margin-left:8px;padding:0 4px;border:1px solid currentColor;border-radius:4px;font-size:.8em}';
-    const addStyle = () => { if (!style.isConnected && document.documentElement) (document.head || document.documentElement).appendChild(style); };
+    const glassStyle = document.createElement('style');
+    const themeStyle = document.createElement('style');
+    const addStyle = () => {
+      const home = document.head || document.documentElement;
+      if (!home) return;
+      if (!style.isConnected) home.appendChild(style);
+      if (glassStyle.textContent && !glassStyle.isConnected) home.appendChild(glassStyle);
+      if (themeStyle.textContent && !themeStyle.isConnected) home.appendChild(themeStyle);
+    };
+    // Cursor's core colours, set where Cursor sets them, while its look is the theme's.
+    const theme = (colors, look) => {
+      const names = Object.keys(colors || {}).filter(name => /^[a-z-]+$/.test(name));
+      if (!names.length) { themeStyle.textContent = ''; themeStyle.remove(); return; }
+      themeStyle.textContent = 'body.cursor-' + (look === 'light' ? 'light' : 'dark') + '[data-cursor-glass-mode="true"]{' +
+        names.map(name => '--cursor-' + name + ':' + String(colors[name]).replace(/[;{}]/g, '') + '!important').join(';') + '}';
+      addStyle();
+    };
+    // Cursor's own amounts, in percent: the window's wash, the sidebar, the
+    // chat, and the chat with panel cards. Only with its glass on.
+    const amounts = { dark: ['0 0 0', 42, 36, 72, 88], light: ['255 255 255', 16, 42, 84, 84] };
+    const glass = clearer => {
+      if (!(clearer > 0)) { glassStyle.textContent = ''; glassStyle.remove(); return; }
+      const keep = 1 - 0.8 * Math.min(clearer, 1);
+      const mix = (name, percent) => 'color-mix(in srgb, var(' + name + ') ' + (percent * keep).toFixed(1) + '%, transparent)';
+      let css = '';
+      for (const look of ['dark', 'light']) {
+        const [wash, root, sidebar, chat, cards] = amounts[look];
+        const at = 'body.cursor-' + look + '.cursor-glass-os-vibrancy-on:not(.cursor-glass-reduce-transparency) [data-component="root"]';
+        css += at + '{--glass-surface-background:rgb(' + wash + ' / ' + (root * keep).toFixed(1) + '%)!important;' +
+          '--glass-sidebar-surface-background:' + mix('--cursor-bg-sidebar', sidebar) + '!important;' +
+          '--glass-chat-surface-background:' + mix('--cursor-bg-chrome', chat) + '!important;' +
+          '--glass-editor-surface-background:' + mix('--cursor-bg-chrome', chat) + '!important}' +
+          at + '[data-panel-cards]{--glass-chat-surface-background:' + mix('--cursor-bg-chrome', cards) + '!important}';
+      }
+      glassStyle.textContent = css;
+      addStyle();
+    };
     const key = () => { const k = document.createElement('span'); k.className = 'cursed-suggestion-key'; k.textContent = 'Tab'; return k; };
 
     const chatOf = input => {
@@ -340,6 +487,8 @@ final class CursorHook: @unchecked Sendable {
         if (text) tips.set(chat, text); else tips.delete(chat);
         update();
       },
+      glass,
+      theme,
       stop() {
         observer.disconnect();
         window.removeEventListener('keydown', onKey, true);
@@ -347,6 +496,8 @@ final class CursorHook: @unchecked Sendable {
         tips.clear();
         update();
         style.remove();
+        glassStyle.remove();
+        themeStyle.remove();
       }
     };
     update();

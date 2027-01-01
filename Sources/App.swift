@@ -92,8 +92,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     let tips = command("Suggested Replies", #selector(toggleSuggestions))
     tips.state = hub.suggesting ? .on : .off
     tips.isEnabled = !OldEngine.needed
-    if hub.suggesting, !hub.hooked, hub.cursorFound, hub.replacing == nil {
-      command(hub.cursorOpen ? "Reopen Cursor to Show Suggestions" : "Open Cursor", #selector(openCursor))
+    if hub.needsHook, !hub.hooked, hub.cursorFound, hub.replacing == nil {
+      command(hub.cursorOpen ? (hub.suggesting ? "Reopen Cursor to Show Suggestions" : "Reopen Cursor to Change Its Glass") : "Open Cursor", #selector(openCursor))
     }
     if hub.account.signedIn, !hub.models.isEmpty {
       menu.addItem(.separator())

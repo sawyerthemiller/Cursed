@@ -18,9 +18,9 @@ enum Holder {
   }
 
   /// Starts a Holder, which opens Cursor. It carries on after Cursed quits.
-  static func open(cursor app: URL) throws {
+  static func open(cursor app: URL, arguments: [String] = []) throws {
     guard let me = Bundle.main.executablePath else { throw NetError(reason: "Cursed couldn't find itself.") }
-    let pid = try spawn(me, [flag, app.adding("Contents/MacOS/Cursor").path], pipe: nil)
+    let pid = try spawn(me, [flag, app.adding("Contents/MacOS/Cursor").path] + arguments, pipe: nil)
     // Nothing waits for it, so it would linger once it ends.
     DispatchQueue.global().async {
       var status: Int32 = 0

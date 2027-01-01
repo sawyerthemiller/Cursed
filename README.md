@@ -37,6 +37,8 @@ your own accounts, at your own risk.
   never from you, and each chat can send 20 before you have to write in it again.
 - **Suggested replies -** after each reply, Cursor's chat bar shows what you
   might say next in grey, and Tab fills it in. See [below](#suggested-replies).
+- **Themes -** one dropdown recolours both of Cursor's windows. See
+  [below](#cursors-look).
 - **Reading along on Android -** see [below](#the-phone-app).
 
 ## The Mac app
@@ -51,6 +53,9 @@ menu bar. The first time, its window takes you through four steps
 - **Cursor -** press Install or Replace if it's offered, then sign in to Cursor.
 
 Then pick your models, turn on **Use Claude in Cursor** and restart Cursor
+
+**Launch Agents** and **Launch IDE**, at the top of the window, open either of
+Cursor's windows, through Cursed so suggested replies and themes work there.
 
 It isn't signed by a registered developer, so macOS blocks it the first time - go
 to System Settings, Privacy & Security, and choose Open Anyway (or run
@@ -89,12 +94,32 @@ it, or just type something else.
   **Suggested replies** switch turns them off.
 - **Not with the old engine -** Claude Code 2.1.112 can't make them.
 
+### Cursor's look
+
+- **Theme -** a dropdown of themes for both windows: Deep Sea, Midnight Harbor,
+  Lagoon, Campfire, Volcano and Neon Arcade (dark), and Sandbar and Lavender
+  Fields (light). Each uses one of the themes built into Cursor's IDE (Abyss,
+  Tomorrow Night Blue, Solarized Dark, Kimbie Dark, Red, Monokai, Solarized
+  Light, Quiet Light) and gives the Agents window matching colours. Picking one
+  turns off Cursor's following macOS between light and dark. **Cursor's own**
+  puts your earlier theme settings back. The Agents window's colours need Cursor
+  opened by Cursed.
+- **See-through Agents window -** a slider that makes the Agents window's glass
+  clearer than Cursor has it. Also needs Cursor opened by Cursed.
+- **Less Grok Build -** Cursed switches off the Grok Build banners, callouts and
+  account menu item that Cursor's servers turn on.
+- **Cursor developer mode -** off unless you turn it on. Cursed tells Cursor
+  you're one of its developers, which unlocks its developer commands, like
+  overriding its feature switches for a day. Cursor then marks its metrics and
+  crash reports as coming from a developer, and its servers can tell.
+
 Cursor closes when its debugging pipe does, so a small helper (Cursed's own
 program, run as `Cursed --hold-cursor`) opens Cursor and holds the pipe for as
 long as Cursor runs. Cursed talks to it through a socket in its folder that
 only your account can open, and the helper only answers Cursed itself. There's
 no network port. Through it, Cursed adds a script to Cursor's windows that
-draws the grey text where the chat bar's placeholder goes, and nothing else.
+draws the grey text where the chat bar's placeholder goes, and the theme and
+glass colours, and nothing else. It reads nothing from the page.
 
 ## The phone app
 
@@ -244,7 +269,7 @@ Sources/Claude.swift           finds, checks and runs the Claude app's engine
 Sources/OldEngine.swift        Claude Code 2.1.112, for Macs that engine can't run on
 Sources/Compat.swift           stand-ins for what macOS 12 doesn't have
 Sources/Holder.swift           opens Cursor and holds its debugging pipe
-Sources/CursorHook.swift       suggested replies in Cursor's chat bar
+Sources/CursorHook.swift       suggested replies, themes and glass in Cursor
 Sources/CursorMessages.swift   reads and writes Cursor's messages
 Sources/CursorApp.swift        downloads and swaps in the right Cursor
 Sources/CursorSettings.swift   edits settings.json, and puts it back

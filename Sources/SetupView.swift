@@ -12,6 +12,11 @@ struct SetupView: View {
       VStack(spacing: 0) {
         Text("Cursed").leopardType(.displaySmall)
         Text("Claude models in Cursor, on your Claude plan").leopardType(.bodyMedium).foregroundStyle(scheme.onSurfaceVariant)
+        HStack(spacing: 8) {
+          RowButton("Launch Agents", icon: .bolt, enabled: hub.cursorFound && hub.replacing == nil) { Task { await hub.launch(.agents) } }
+          RowButton("Launch IDE", icon: .code, enabled: hub.cursorFound && hub.replacing == nil) { Task { await hub.launch(.ide) } }
+        }
+        .padding(.top, 12)
       }
       .padding(.top, 44)
       .padding(.bottom, 20)
@@ -30,6 +35,17 @@ struct SetupView: View {
           models
           SectionDivider()
           suggestions
+          SectionDivider()
+          DropdownRow(title: "Theme",
+                      description: "Sets both of Cursor's windows at once: a theme that comes with Cursor in the IDE, and Cursed's own colours to match in the Agents window.",
+                      groups: [("", [(CursedTheme.cursor, CursedTheme.cursor.title)]),
+                               ("Dark", CursedTheme.allCases.filter { $0 != .cursor && !$0.light }.map { ($0, $0.title) }),
+                               ("Light", CursedTheme.allCases.filter(\.light).map { ($0, $0.title) })],
+                      chosen: Binding { hub.theme } set: { hub.setTheme($0) }, enabled: hub.cursorFound)
+          glass
+          SwitchRow(title: "Cursor developer mode",
+                    description: "Tells Cursor you're one of its developers, which opens its Developer: Manage Feature Flag Overrides menu. Cursor's own reports then mark your account as a developer. Takes effect once Cursor next checks in, or after reopening it.",
+                    checked: Binding { hub.developer } set: { hub.setDeveloper($0) }, enabled: hub.active)
           SectionDivider()
           phone
           SectionDivider()
@@ -152,6 +168,20 @@ extension SetupView {
     if hub.suggesting, !hub.hooked, hub.cursorFound {
       HStack {
         ScreenTip(hub.cursorOpen ? "Cursor has to be opened by Cursed to show them." : "Open Cursor from here or Cursed's menu to see them.", icon: .info)
+        Spacer()
+        RowButton(hub.cursorOpen ? "Reopen" : "Open", icon: .openInNew, enabled: hub.replacing == nil) { Task { await hub.openCursor() } }
+      }
+    }
+  }
+
+  @ViewBuilder fileprivate var glass: some View {
+    SliderRow(title: "See-through Agents window",
+              description: "Lets more of what's behind the Agents window show through its glass. Not when Cursor's or macOS's Reduce Transparency is on.",
+              ends: ("As Cursor has it", "Clearest"),
+              value: Binding { hub.clearer } set: { hub.setClearer($0) })
+    if hub.clearer > 0, !hub.suggesting, !hub.hooked, hub.cursorFound {
+      HStack {
+        ScreenTip(hub.cursorOpen ? "Cursor has to be opened by Cursed to change it." : "Open Cursor from here or Cursed's menu to see it.", icon: .info)
         Spacer()
         RowButton(hub.cursorOpen ? "Reopen" : "Open", icon: .openInNew, enabled: hub.replacing == nil) { Task { await hub.openCursor() } }
       }

@@ -29,6 +29,12 @@ final class Shelf: @unchecked Sendable {
   }
 }
 
+/// The two kinds of Cursor window, and what tells Cursor to open each.
+enum CursorWindow {
+  case agents, ide
+  var flag: String { self == .agents ? "--glass" : "--classic" }
+}
+
 @MainActor
 final class Hub: ObservableObject {
   static let port: UInt16 = 47823
@@ -64,6 +70,14 @@ final class Hub: ObservableObject {
   @Published private(set) var suggesting = false
   /// Whether Cursed is in touch with a Cursor it opened, which can show them.
   @Published private(set) var hooked = false
+  /// How much clearer the Agents window's glass is, from 0 (as Cursor has it) to 1.
+  @Published private(set) var clearer = 0.0
+  /// Whether Cursor is told you're one of its developers, for its Developer menus.
+  @Published private(set) var developer = false
+  /// One of Cursed's themes, for both of Cursor's windows.
+  @Published private(set) var theme = CursedTheme.cursor
+  /// Suggestions and clearer glass both need a Cursor opened by Cursed.
+  var needsHook: Bool { suggesting || clearer > 0 || theme != .cursor }
   @Published var problem: String?
 
   private let home = Home.standard
@@ -104,6 +118,11 @@ final class Hub: ObservableObject {
     phones = book.names
     door.hub = self
     suggesting = !OldEngine.needed && (defaults.object(forKey: "suggest replies") as? Bool ?? true)
+    clearer = min(max(defaults.double(forKey: "clearer glass"), 0), 1)
+    developer = defaults.bool(forKey: Proxy.developerKey)
+    theme = CursedTheme(rawValue: defaults.string(forKey: "theme") ?? "") ?? .cursor
+    hook.theme(theme)
+    hook.glass(clearer)
     hook.onChange = { [weak self] on in
       Task { @MainActor in
         self?.hooked = on
@@ -152,7 +171,7 @@ final class Hub: ObservableObject {
     (engineFound, account, trusted) = (found.0 != nil, found.1, found.2)
     lookAtCursor()
     // A Cursor opened before Cursed last quit is still there to talk to.
-    if suggesting { hook.connect() }
+    if needsHook { hook.connect() }
     if #available(macOS 13, *) { startsAtLogin = SMAppService.mainApp.status == .enabled }
     let first = !checked
     checked = true
@@ -426,19 +445,40 @@ final class Hub: ObservableObject {
     lookAtCursor()
   }
 
-  /// Opens Cursor through the Holder when it's to show suggestions.
-  private func open(_ app: URL) async {
-    guard suggesting else {
-      _ = try? await NSWorkspace.shared.openApplication(at: app, configuration: .init())
+  /// Opens Cursor's Agents window or its IDE. An open Cursor is handed the
+  /// choice, as Cursor does when it's started again, and opens that window.
+  func launch(_ window: CursorWindow) async {
+    guard let url = cursorURL, replacing == nil else { return }
+    if cursorOpen {
+      let process = Process()
+      process.executableURL = url.adding("Contents/MacOS/Cursor")
+      // Without a new window, Cursor would just bring back the last one.
+      process.arguments = [window.flag, "--new-window"]
+      process.standardInput = FileHandle.nullDevice
+      process.standardOutput = FileHandle.nullDevice
+      process.standardError = FileHandle.nullDevice
+      do { try process.run() } catch { problem = "Cursor couldn't be opened (\(error.localizedDescription))." }
+      try? await Task.sleep(seconds: 1)
+      cursors.first?.activate(options: [])
+    } else { await open(url, arguments: [window.flag]) }
+    lookAtCursor()
+  }
+
+  /// Opens Cursor through the Holder when Cursed is to change what it shows.
+  private func open(_ app: URL, arguments: [String] = []) async {
+    guard needsHook else {
+      let configuration = NSWorkspace.OpenConfiguration()
+      configuration.arguments = arguments
+      _ = try? await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
       return
     }
     do {
-      try Holder.open(cursor: app)
+      try Holder.open(cursor: app, arguments: arguments)
       let hook = hook
       if await hook.connect(within: 20) {
         try? await Task.sleep(seconds: 1)
         cursors.first?.activate(options: [])
-      } else { problem = "Cursor didn't open for suggested replies. Try opening it again from Cursed's menu." }
+      } else { problem = "Cursor didn't open through Cursed. Try opening it again from Cursed's menu." }
     } catch { problem = error.localizedDescription }
   }
 
@@ -448,6 +488,30 @@ final class Hub: ObservableObject {
     defaults.set(on, forKey: "suggest replies")
     if on { hook.connect() }
     listenForSuggestions()
+  }
+
+  func setClearer(_ amount: Double) {
+    let amount = min(max(amount, 0), 1)
+    // Close to the left end is Cursor's own look, so it can be found again.
+    clearer = amount < 0.03 ? 0 : amount
+    defaults.set(clearer, forKey: "clearer glass")
+    hook.glass(clearer)
+    if clearer > 0 { hook.connect() }
+  }
+
+  func setTheme(_ chosen: CursedTheme) {
+    do {
+      try settings.setTheme(chosen.ide)
+      theme = chosen
+      defaults.set(chosen.rawValue, forKey: "theme")
+      hook.theme(chosen)
+      if chosen != .cursor { hook.connect() }
+    } catch { problem = "Cursor's theme couldn't be changed (\(error.localizedDescription))." }
+  }
+
+  func setDeveloper(_ on: Bool) {
+    developer = on
+    defaults.set(on, forKey: Proxy.developerKey)
   }
 
   /// The engine only makes suggestions while Cursor can show them.
