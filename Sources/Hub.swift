@@ -60,6 +60,10 @@ final class Hub: ObservableObject {
   @Published private(set) var sharing = false
   @Published private(set) var phones: [String: String] = [:]
   @Published private(set) var addresses: [String] = []
+  /// Whether Cursor's chat bar is to show suggested replies.
+  @Published private(set) var suggesting = false
+  /// Whether Cursed is in touch with a Cursor it opened, which can show them.
+  @Published private(set) var hooked = false
   @Published var problem: String?
 
   private let home = Home.standard
@@ -71,6 +75,7 @@ final class Hub: ObservableObject {
   private let proxy: Proxy
   private let settings: CursorSettings
   private let book = Phones()
+  private let hook = CursorHook()
   private var feed: Feed!
   /// The last time a phone was turned away, and whether one is being asked about.
   private var turnedAway = Date.distantPast
@@ -98,6 +103,13 @@ final class Hub: ObservableObject {
     if let data = defaults.data(forKey: "known models"), let known = try? JSONDecoder().decode([ClaudeModel].self, from: data) { models = known }
     phones = book.names
     door.hub = self
+    suggesting = !OldEngine.needed && (defaults.object(forKey: "suggest replies") as? Bool ?? true)
+    hook.onChange = { [weak self] on in
+      Task { @MainActor in
+        self?.hooked = on
+        self?.listenForSuggestions()
+      }
+    }
   }
 
   /// Passes the feed's question on to this, which can't be reached until it's made.
@@ -139,6 +151,8 @@ final class Hub: ObservableObject {
     engineMissing = found.0 == nil ? await Task.detached { engine.missing }.value : ""
     (engineFound, account, trusted) = (found.0 != nil, found.1, found.2)
     lookAtCursor()
+    // A Cursor opened before Cursed last quit is still there to talk to.
+    if suggesting { hook.connect() }
     if #available(macOS 13, *) { startsAtLogin = SMAppService.mainApp.status == .enabled }
     let first = !checked
     checked = true
@@ -192,6 +206,7 @@ final class Hub: ObservableObject {
     return all.first { !$0.path.hasPrefix("/Volumes/") && CursorApp.version(of: $0) != nil }
   }
   private var cursors: [NSRunningApplication] { NSRunningApplication.runningApplications(withBundleIdentifier: Self.cursorID) }
+  var cursorOpen: Bool { !cursors.isEmpty }
 
   func listModels() async {
     guard !listing else { return }
@@ -401,8 +416,44 @@ final class Hub: ObservableObject {
       problem = error.localizedDescription
       return
     }
-    _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: .init())
+    await open(url)
     lookAtCursor()
+  }
+
+  /// Opens Cursor, or closes and opens it again, so it can show suggestions.
+  func openCursor() async {
+    if cursorOpen { await restartCursor() } else if let url = cursorURL { await open(url) }
+    lookAtCursor()
+  }
+
+  /// Opens Cursor through the Holder when it's to show suggestions.
+  private func open(_ app: URL) async {
+    guard suggesting else {
+      _ = try? await NSWorkspace.shared.openApplication(at: app, configuration: .init())
+      return
+    }
+    do {
+      try Holder.open(cursor: app)
+      let hook = hook
+      if await hook.connect(within: 20) {
+        try? await Task.sleep(seconds: 1)
+        cursors.first?.activate(options: [])
+      } else { problem = "Cursor didn't open for suggested replies. Try opening it again from Cursed's menu." }
+    } catch { problem = error.localizedDescription }
+  }
+
+  func setSuggesting(_ on: Bool) {
+    guard !OldEngine.needed else { return }
+    suggesting = on
+    defaults.set(on, forKey: "suggest replies")
+    if on { hook.connect() }
+    listenForSuggestions()
+  }
+
+  /// The engine only makes suggestions while Cursor can show them.
+  private func listenForSuggestions() {
+    let hook = hook
+    if suggesting, hooked { Suggestions.listen { hook.suggest($0, $1) } } else { Suggestions.listen(nil) }
   }
 
   private func blockUpdates(_ on: Bool) throws {
@@ -440,9 +491,7 @@ final class Hub: ObservableObject {
       try blockUpdates(true)
     } catch { problem = error.localizedDescription }
     replacing = nil
-    if wasOpen, cursors.isEmpty {
-      _ = try? await NSWorkspace.shared.openApplication(at: cursor.app, configuration: .init())
-    }
+    if wasOpen, cursors.isEmpty { await open(cursor.app) }
     lookAtCursor()
     if wanted, !active { await turnOn() }
   }

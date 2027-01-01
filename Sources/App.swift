@@ -9,6 +9,9 @@ import SwiftUI
 @main @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
   static func main() {
+    // Started again as the Holder, which keeps Cursor's debugging pipe.
+    let arguments = CommandLine.arguments
+    if arguments.count > 1, arguments[1] == Holder.flag { Holder.run(Array(arguments.dropFirst(2))) }
     // Writing to an engine that has just ended would otherwise end this app.
     signal(SIGPIPE, SIG_IGN)
     let app = NSApplication.shared
@@ -86,6 +89,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     let toggle = command("Use Claude in Cursor", #selector(toggle))
     toggle.state = hub.active ? .on : .off
     toggle.isEnabled = hub.active || hub.ready
+    let tips = command("Suggested Replies", #selector(toggleSuggestions))
+    tips.state = hub.suggesting ? .on : .off
+    tips.isEnabled = !OldEngine.needed
+    if hub.suggesting, !hub.hooked, hub.cursorFound, hub.replacing == nil {
+      command(hub.cursorOpen ? "Reopen Cursor to Show Suggestions" : "Open Cursor", #selector(openCursor))
+    }
     if hub.account.signedIn, !hub.models.isEmpty {
       menu.addItem(.separator())
       for model in hub.models {
@@ -108,6 +117,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   }
 
   @objc private func toggle() { Task { await hub.toggle() } }
+
+  @objc private func toggleSuggestions() { hub.setSuggesting(!hub.suggesting) }
+
+  @objc private func openCursor() { Task { await hub.openCursor() } }
 
   @objc private func choose(_ sender: NSMenuItem) {
     guard let model = hub.models.first(where: { $0.value == sender.representedObject as? String }) else { return }

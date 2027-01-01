@@ -44,6 +44,24 @@ enum Answered {
   static var latest: [Stamp] { lock.withLock { stamps.values.sorted { $0.at > $1.at } } }
 }
 
+/// The engine's guesses at what the user will say next, for Cursor's chat bar.
+/// They're asked for only while Cursor is listening: each one is a short
+/// request of its own on the user's plan.
+enum Suggestions {
+  private static let lock = NSLock()
+  private static var listener: (@Sendable (String, String) -> Void)?
+
+  static var wanted: Bool { lock.withLock { listener != nil } }
+
+  static func listen(_ to: (@Sendable (String, String) -> Void)?) { lock.withLock { listener = to } }
+
+  /// An empty suggestion takes the last one away.
+  static func post(_ chat: String, _ text: String) {
+    guard !chat.isEmpty, let listener = lock.withLock({ listener }) else { return }
+    listener(chat, text)
+  }
+}
+
 enum ClaudeStep: Sendable {
   case event(ClaudeEvent)
   case done
@@ -450,6 +468,8 @@ final class ClaudeSession: @unchecked Sendable {
 
   private func begin(_ step: @escaping @Sendable (ClaudeStep) -> Void) {
     idle?.cancel()
+    // The chat has moved on from the last one.
+    if !once { Suggestions.post(conversation, "") }
     asking = true
     self.step = step
     said = ""
@@ -531,6 +551,9 @@ final class ClaudeSession: @unchecked Sendable {
     if let effort { arguments += ["--effort", effort] }
     // Claude Code 2.1.112 would otherwise ask Haiku to name each chat.
     if OldEngine.needed { arguments += ["--name", "Cursed", "--disallowedTools", OldEngine.unwanted] }
+    // Claude Code 2.1.112 can't make them.
+    if !once, !OldEngine.needed, Suggestions.wanted { arguments.append("--prompt-suggestions") }
+    if !once { HookLog.write("engine for \(conversation), suggestions \(arguments.contains("--prompt-suggestions"))") }
     let process = try engine.process(arguments, model: OldEngine.id(model.value))
     // A side job too long for Claude is for Cursor to cut down, not for the
     // engine to sum up first and then answer something else.
@@ -628,6 +651,7 @@ final class ClaudeSession: @unchecked Sendable {
       guard message["parent_tool_use_id"] as? String == nil, let event = message["event"] as? [String: Any] else { return }
       stream(event)
     case "result":
+      if !once { HookLog.write("result for \(conversation)") }
       if let declined {
         // Said in the chat, as Claude's reply: Cursor takes an error for a
         // server fault, sends the message again three times, and then shows
@@ -643,6 +667,11 @@ final class ClaudeSession: @unchecked Sendable {
         resumed = true
         say(Mail.blocks(letters))
       } else { finish(.done) }
+    // It comes after the reply, once the engine has guessed what's next.
+    case "prompt_suggestion":
+      HookLog.write("engine suggested for \(conversation), asking \(asking), once \(once)")
+      guard !asking, !once else { return }
+      if let text = message["suggestion"] as? String { Suggestions.post(conversation, text.trimmingCharacters(in: .whitespacesAndNewlines)) }
     default: break
     }
   }

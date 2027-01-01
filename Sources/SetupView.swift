@@ -29,6 +29,8 @@ struct SetupView: View {
           SectionDivider()
           models
           SectionDivider()
+          suggestions
+          SectionDivider()
           phone
           SectionDivider()
           if #available(macOS 13, *) {
@@ -142,6 +144,20 @@ struct SetupView: View {
 }
 
 extension SetupView {
+  @ViewBuilder fileprivate var suggestions: some View {
+    SwitchRow(title: "Suggested replies",
+              description: OldEngine.needed ? "Needs a newer Claude engine than this Mac can run."
+                : "Shows what you might say next in Cursor's chat bar, in grey. Press Tab to use it. Each one is a small extra request on your plan.",
+              checked: Binding { hub.suggesting } set: { hub.setSuggesting($0) }, enabled: !OldEngine.needed)
+    if hub.suggesting, !hub.hooked, hub.cursorFound {
+      HStack {
+        ScreenTip(hub.cursorOpen ? "Cursor has to be opened by Cursed to show them." : "Open Cursor from here or Cursed's menu to see them.", icon: .info)
+        Spacer()
+        RowButton(hub.cursorOpen ? "Reopen" : "Open", icon: .openInNew, enabled: hub.replacing == nil) { Task { await hub.openCursor() } }
+      }
+    }
+  }
+
   @ViewBuilder fileprivate var phone: some View {
     title("Phone")
     SwitchRow(title: "Share with your phone", description: "Lets the Cursed app on your phone show Claude's replies and your usage. It can't send anything.",

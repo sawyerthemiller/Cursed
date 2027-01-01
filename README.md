@@ -35,6 +35,8 @@ your own accounts, at your own risk.
 - **Messages between chats -** agents in different chats can list each other,
   send messages and wait for replies. They're marked as coming from an agent,
   never from you, and each chat can send 20 before you have to write in it again.
+- **Suggested replies -** after each reply, Cursor's chat bar shows what you
+  might say next in grey, and Tab fills it in. See [below](#suggested-replies).
 - **Reading along on Android -** see [below](#the-phone-app).
 
 ## The Mac app
@@ -72,6 +74,27 @@ where they are.
 
 Cursor's updates are blocked after that, and whenever you turn Cursed on. The
 **Block Cursor updates** switch allows them again.
+
+### Suggested replies
+
+Like in Claude, the empty chat bar shows a guess at your next message once
+Claude has answered (from the second message of a chat on). Press Tab to use
+it, or just type something else.
+
+- **Cursor has to be opened by Cursed -** choose Open Cursor in Cursed's menu
+  (or Reopen Cursor if it's already open). Opened from the Dock, it's plain
+  Cursor.
+- **Each one is a small extra request on your plan**, to the chat's own model.
+  They're only asked for while a Cursor opened by Cursed is running. The
+  **Suggested replies** switch turns them off.
+- **Not with the old engine -** Claude Code 2.1.112 can't make them.
+
+Cursor closes when its debugging pipe does, so a small helper (Cursed's own
+program, run as `Cursed --hold-cursor`) opens Cursor and holds the pipe for as
+long as Cursor runs. Cursed talks to it through a socket in its folder that
+only your account can open, and the helper only answers Cursed itself. There's
+no network port. Through it, Cursed adds a script to Cursor's windows that
+draws the grey text where the chat bar's placeholder goes, and nothing else.
 
 ## The phone app
 
@@ -220,6 +243,8 @@ Sources/Runs.swift             a chat with Claude, from first message to last
 Sources/Claude.swift           finds, checks and runs the Claude app's engine
 Sources/OldEngine.swift        Claude Code 2.1.112, for Macs that engine can't run on
 Sources/Compat.swift           stand-ins for what macOS 12 doesn't have
+Sources/Holder.swift           opens Cursor and holds its debugging pipe
+Sources/CursorHook.swift       suggested replies in Cursor's chat bar
 Sources/CursorMessages.swift   reads and writes Cursor's messages
 Sources/CursorApp.swift        downloads and swaps in the right Cursor
 Sources/CursorSettings.swift   edits settings.json, and puts it back
