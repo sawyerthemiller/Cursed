@@ -118,6 +118,11 @@ final class Proxy: @unchecked Sendable {
   private func serve(_ client: Conn, _ host: String) async throws {
     let line = Line(host: host, open: upstream)
     defer { line.drop() }
+    // Cursor giving up on an answer ends the wait for it, here and upstream.
+    client.hungUp = { [weak client] in
+      line.drop()
+      client?.close()
+    }
     while let head = try await client.head() {
       var keep: Bool
       switch head.path {
@@ -145,7 +150,9 @@ final class Proxy: @unchecked Sendable {
 
   private func body(_ client: Conn, _ head: HTTPHead) async throws -> Data {
     if head["Expect"]?.lowercased() == "100-continue" { try await client.write(HTTPHead(status: 100, "Continue").data) }
-    return try await client.wholeBody(Framing(request: head))
+    let data = try await client.wholeBody(Framing(request: head))
+    client.readAhead()
+    return data
   }
 
   private func plain(_ data: Data, _ head: HTTPHead) throws -> Data {
@@ -226,11 +233,13 @@ final class Proxy: @unchecked Sendable {
 }
 
 /// The connection on to one of Cursor's servers, kept open between requests.
-private final class Line {
+private final class Line: @unchecked Sendable {
   private let host: String
   private let open: Proxy.Upstream
   /// Kept for the next request, and in use for this one. Each is in here for
-  /// as long as it's open: one that's only let go of never closes.
+  /// as long as it's open: one that's only let go of never closes. Locked,
+  /// as the client hanging up drops them from another task.
+  private let lock = NSLock()
   private var conn: Conn?
   private var busy: Conn?
 
@@ -240,16 +249,17 @@ private final class Line {
   }
 
   func drop() {
-    conn?.close()
-    busy?.close()
-    conn = nil
-    busy = nil
+    let open = lock.withLock {
+      defer { conn = nil; busy = nil }
+      return [conn, busy]
+    }
+    open.forEach { $0?.close() }
   }
 
   private func fresh() async throws -> Conn {
     drop()
     let made = try await open(host)
-    busy = made
+    lock.withLock { busy = made }
     return made
   }
 
@@ -258,9 +268,11 @@ private final class Line {
   private func ask(_ head: HTTPHead, _ body: Data) async throws -> (Conn, HTTPHead) {
     var head = head
     head["Expect"] = nil
-    if let kept = conn {
-      conn = nil
-      busy = kept
+    let kept = lock.withLock {
+      defer { if let conn { busy = conn }; conn = nil }
+      return conn
+    }
+    if let kept {
       if let answer = try? await Self.exchange(kept, head, body) { return (kept, answer) }
     }
     let fresh = try await fresh()
@@ -289,8 +301,13 @@ private final class Line {
   }
 
   private func settle(_ used: Conn, _ answer: HTTPHead, _ framing: Framing) {
-    busy = nil
-    if case .untilClose = framing { used.close() } else if answer.closes { used.close() } else { conn = used }
+    let keep: Bool
+    if case .untilClose = framing { keep = false } else { keep = !answer.closes }
+    lock.withLock {
+      busy = nil
+      if keep { conn = used }
+    }
+    if !keep { used.close() }
   }
 
   /// Passes a request on and its answer back as it arrives. False when the
@@ -317,12 +334,14 @@ private final class Line {
     var answer: HTTPHead
     do {
       if let known {
+        client.readAhead()
         (conn, answer) = try await ask(head, known)
       } else {
         // Too big to hold, or of no stated length: straight through.
         conn = try await fresh()
         try await conn.write(head.data)
         try await client.body(framing, decoded: false) { try await conn.write($0) }
+        client.readAhead()
         guard let first = try await conn.head() else { throw NetError(reason: "no answer") }
         answer = first
       }

@@ -112,12 +112,16 @@ class Claude(http.server.BaseHTTPRequestHandler):
         self.close_connection = True
 
 # A stand-in for Cursor's servers
-passed = []; live = set()
+passed = []; live = set(); dropped = threading.Event()
 class Cursor(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def setup(self): live.add(self); super().setup()
     def finish(self): live.discard(self); super().finish()
     def log_message(self, *a): pass
+    def do_GET(self):
+        # A WebSocket that Cursor's server keeps open after Cursor has gone.
+        self.send_response(101); self.send_header("Upgrade", "websocket"); self.send_header("Connection", "Upgrade"); self.end_headers(); self.wfile.flush()
+        self.rfile.read(1); time.sleep(30); self.close_connection = True
     def do_POST(self):
         if self.headers.get("Transfer-Encoding") == "chunked":
             body = b""
@@ -127,6 +131,9 @@ class Cursor(http.server.BaseHTTPRequestHandler):
         passed.append((self.path, self.headers, body))
         if self.path.endswith("AvailableModels"): data = gzip.compress(f(1, "gpt") + f(2, f(1, "gpt"))); extra = {"Content-Encoding": "gzip"}
         elif self.path.endswith("BootstrapStatsig"): data = f(1, json.dumps({"feature_gates": {"other": {"value": False}}, "hash_used": "djb2"})) + f(2, 7); extra = {}
+        elif self.path.endswith("Slow"):
+            # Answers only once the proxy hangs up on it.
+            self.rfile.read(1); dropped.set(); return
         elif self.path.endswith("Chunky"):
             self.send_response(200); self.send_header("Transfer-Encoding", "chunked"); self.end_headers()
             for p in (b"one", b"two" * 30000): self.wfile.write(b"%x\r\n%s\r\n" % (len(p), p))
@@ -194,6 +201,20 @@ for i in range(40):
     same.append(u.r.read(size) == b"cursor:hi")
 time.sleep(0.5); check(all(same) and len(live) - n <= 1, "requests sent in chunks don't leave connections open", len(live) - n)
 u.s.close(); u.r.close(); time.sleep(0.5); check(len(live) <= n, "nor does a client that's gone", (len(live), n))
+v = Http(); v.s.sendall(b"POST /aiserver.v1.X/Slow HTTP/1.1\r\nHost: api2.cursor.sh\r\nContent-Length: 0\r\n\r\n")
+time.sleep(0.5); v.s.close(); v.r.close()
+check(dropped.wait(5), "a slow answer is let go of once Cursor gives up on it")
+x = Http(); x.s.sendall(b"GET /ws-reachability-probe HTTP/1.1\r\nHost: api2.cursor.sh\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+check(b" 101 " in x.r.readline(), "WebSockets pass through")
+x.s.close(); x.r.close(); time.sleep(7)
+held = subprocess.run(["lsof", "-nP", "-a", "-p", str(app.pid), "-iTCP"], capture_output=True, text=True).stdout.count("FIN_WAIT_2")
+check(held == 0, "and let go once Cursor leaves, though the server stays", held)
+for hello in (b"", b"\x16\x03\x01\x00\x05hello"):
+    t = socket.create_connection(("127.0.0.1", port)); t.sendall(b"CONNECT api2.cursor.sh:443 HTTP/1.1\r\nHost: api2.cursor.sh:443\r\n\r\n" + hello)
+    time.sleep(0.3); t.close()
+time.sleep(1)
+held = subprocess.run(["lsof", "-nP", "-a", "-p", str(app.pid), "-iTCP"], capture_output=True, text=True).stdout.count("CLOSE_WAIT")
+check(held == 0, "nor does Cursor leaving before the handshake", held)
 s = socket.create_connection(("127.0.0.1", port)); s.sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
 check(b" 400 " in s.recv(100), "a web page can't use it")
 

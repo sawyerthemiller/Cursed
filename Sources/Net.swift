@@ -23,6 +23,10 @@ final class Conn: @unchecked Sendable {
   let nw: NWConnection
   private var buffer = Data()
   private var ended = false
+  /// Told when the other side leaves while an answer is being fetched.
+  var hungUp: (@Sendable () -> Void)?
+  /// A read started early by `readAhead`, picked up by the next read.
+  private var ahead: Task<Bool, Error>?
 
   init(_ nw: NWConnection) { self.nw = nw }
 
@@ -39,13 +43,17 @@ final class Conn: @unchecked Sendable {
   func start() async throws {
     try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
       let once = Once(done)
-      nw.stateUpdateHandler = { [nw] state in
+      // Held weakly and let go of once cancelled: a connection holding its own
+      // handler was never freed, and kept its socket open for good.
+      nw.stateUpdateHandler = { [weak nw] state in
         switch state {
         case .ready: once.settle(.success(()))
         case .waiting(let error), .failed(let error):
           once.settle(.failure(error))
-          nw.cancel()
-        case .cancelled: once.settle(.failure(NetError(reason: "closed")))
+          nw?.cancel()
+        case .cancelled:
+          once.settle(.failure(NetError(reason: "closed")))
+          nw?.stateUpdateHandler = nil
         default: break
         }
       }
@@ -83,6 +91,31 @@ final class Conn: @unchecked Sendable {
     return data != nil
   }
 
+  /// Keeps listening while an answer is fetched, so a hang-up is noticed then
+  /// and not only once the answer is done: a slow answer from Cursor's
+  /// servers would otherwise hold both connections open for good. What
+  /// arrives meanwhile is kept for the next read.
+  func readAhead() {
+    guard ahead == nil, !ended, let hungUp else { return }
+    ahead = Task {
+      do {
+        let more = try await fill()
+        if !more { hungUp() }
+        return more
+      } catch {
+        hungUp()
+        throw error
+      }
+    }
+  }
+
+  /// Waits for a read started early, so only one read runs at a time.
+  private func caughtUp() async throws {
+    guard let early = ahead else { return }
+    ahead = nil
+    _ = try await early.value
+  }
+
   private func cut(_ count: Int) -> Data {
     let out = Data(buffer.prefix(count))
     buffer = Data(buffer.dropFirst(count))
@@ -91,17 +124,20 @@ final class Conn: @unchecked Sendable {
 
   /// Whatever has arrived, up to a limit; nil at the end.
   func some(upTo limit: Int = .max) async throws -> Data? {
+    try await caughtUp()
     while buffer.isEmpty { if try await !fill() { return nil } }
     return cut(min(limit, buffer.count))
   }
 
   func exactly(_ count: Int) async throws -> Data {
+    try await caughtUp()
     while buffer.count < count { if try await !fill() { throw NetError(reason: "ended early") } }
     return cut(count)
   }
 
   /// Up to and including a marker; nil if it ends cleanly before any of it.
   func through(_ marker: Data, limit: Int = 1 << 19) async throws -> Data? {
+    try await caughtUp()
     var searched = 0
     while true {
       if let hit = buffer.range(of: marker, in: max(0, searched - marker.count)..<buffer.count) {
@@ -262,7 +298,9 @@ extension Conn {
     return all
   }
 
-  /// Joins two connections until both directions have ended.
+  /// Joins two connections until both directions have ended. Once one side
+  /// is done, the other has a few seconds to finish too: Cursor's server
+  /// keeps a WebSocket open after Cursor has gone, which held both for good.
   static func join(_ one: Conn, _ two: Conn) async {
     await withTaskGroup(of: Void.self) { group in
       for (from, to) in [(one, two), (two, one)] {
@@ -276,8 +314,12 @@ extension Conn {
           }
         }
       }
+      await group.next()
+      group.addTask { try? await Task.sleep(seconds: 5) }
+      await group.next()
+      group.cancelAll()
+      one.close()
+      two.close()
     }
-    one.close()
-    two.close()
   }
 }

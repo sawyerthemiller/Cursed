@@ -33,6 +33,7 @@ if [ "$1" = "--install" ]; then
   sleep 1
   rm -rf /Applications/Cursed.app
   ditto "$app" /Applications/Cursed.app
-  open /Applications/Cursed.app
+  # A clean environment, so nothing from this terminal reaches Cursor or the engine.
+  env -i HOME="$HOME" USER="$USER" PATH=/usr/bin:/bin:/usr/sbin:/sbin open /Applications/Cursed.app
   echo "installed /Applications/Cursed.app"
 fi
